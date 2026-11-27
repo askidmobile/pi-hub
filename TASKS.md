@@ -23,6 +23,7 @@
 | T-012 | 2026-11-27 | Реализация этапа 2: вопросы и качество | [`2026-11-27-stage-2-questions-quality.md`](docs/plans/2026-11-27-stage-2-questions-quality.md) | ✅ Done |
 | T-016 | 2026-11-27 | Спека этапа 3: роутинг, эскалация, Codex, usage_report | [`2026-11-27-stage-3-routing-codex.md`](docs/specs/2026-11-27-stage-3-routing-codex.md) | ✅ Done |
 | T-017 | 2026-11-27 | Реализация этапа 3: роутинг, эскалация, Codex, usage_report | [`2026-11-27-stage-3-routing-codex.md`](docs/plans/2026-11-27-stage-3-routing-codex.md) | ✅ Done (ретроспектива в плане) |
+| T-022 | 2026-11-28 | Спека этапа 4: многосессионность и удалёнка | [`2026-11-28-stage-4-multisession-remote.md`](docs/specs/2026-11-28-stage-4-multisession-remote.md) | ✅ Done |
 
 ## 📦 Backlog
 
