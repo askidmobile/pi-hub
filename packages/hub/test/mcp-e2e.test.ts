@@ -116,6 +116,7 @@ describe("MCP over shim with an in-process daemon", () => {
     ).toEqual({ mode: "on", running_tasks: [] });
     expect(await until(() => listChanged.length > 0)).toBe(true);
     expect(await toolNames(client)).toEqual([
+      "adopt",
       "architect_mode",
       "cancel",
       "result",
@@ -241,7 +242,7 @@ describe("MCP over shim with an in-process daemon", () => {
     git(repo, "commit", "-q", "-m", "enable pi-hub");
     const { client } = await connectClient(home, repo);
     clients.push(client);
-    expect(await toolNames(client)).toHaveLength(8);
+    expect(await toolNames(client)).toHaveLength(9);
     const bad = await client.callTool({
       name: "start",
       arguments: { task: "x", repo, base_branch: "nope" },
@@ -421,7 +422,7 @@ describe("worker questions over shim (stage 2)", () => {
   it("Codex: off on connect with every tool listed; the Stop hook --client codex blocks once (stage 3 scenario 1)", async () => {
     const { client } = await connectClient(home, repo, undefined, "codex");
     clients.push(client);
-    expect(await toolNames(client)).toHaveLength(8);
+    expect(await toolNames(client)).toHaveLength(9);
     const refused = await client.callTool({
       name: "start",
       arguments: { task: "x", repo, base_branch: "main" },

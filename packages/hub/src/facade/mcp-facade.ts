@@ -115,10 +115,18 @@ export function createSessionServer(
       }
     };
 
-  /** Every tool response of the session carries the open questions line (FR-107). */
+  /**
+   * Every tool response of the session carries the open questions line (FR-107) and, at most
+   * once per 10 minutes, the ownerless tasks of the project (stage 4 FR-305).
+   */
   const withPending = (r: CallToolResult): CallToolResult => {
-    const line = pendingLine(deps.service.pendingQuestions(sessionId));
-    return line ? { ...r, content: [...r.content, { type: "text", text: line }] } : r;
+    const lines = [
+      pendingLine(deps.service.pendingQuestions(sessionId)),
+      deps.service.ownerlessFooter(sessionId),
+    ].filter((l): l is string => l !== null);
+    return lines.length
+      ? { ...r, content: [...r.content, ...lines.map((text) => ({ type: "text" as const, text }))] }
+      : r;
   };
 
   const applyMode = (m: "on" | "off") => {
@@ -171,7 +179,10 @@ export function createSessionServer(
   reg("wait", WaitInput.shape, (args: WaitArgs, extra) =>
     waitWithProgress(deps.service, sessionId, args, rule, extra),
   );
-  reg("status", {}, async () => ({ tasks: deps.service.status(sessionId) }));
+  reg("status", {}, async () => {
+    const project = deps.service.board(sessionId);
+    return { tasks: deps.service.status(sessionId), ...(project.length ? { project } : {}) };
+  });
   reg("result", TaskIdInput.shape, (args: TaskIdArgs) =>
     deps.service.result(sessionId, args.task_id),
   );
@@ -183,6 +194,9 @@ export function createSessionServer(
   );
   reg("usage_report", UsageReportInput.shape, async (args: UsageArgs) =>
     deps.service.usageReport(sessionId, args.scope, args.period),
+  );
+  reg("adopt", TaskIdInput.shape, async (args: TaskIdArgs) =>
+    deps.service.adopt(sessionId, args.task_id),
   );
 
   // Initial visibility before connect: no notifications are sent for it.

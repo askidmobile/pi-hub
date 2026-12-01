@@ -33,6 +33,8 @@ describe("session survives a dropped socket and a hub restart (stage 4 FR-311)",
   let repo: string;
   let hub: DaemonHandle;
   const clients: Client[] = [];
+  /** Texts of the first answer a senior got (the footer comes with it, FR-305). */
+  let firstAnswer: string[] = [];
 
   beforeEach(async () => {
     dir = tempDir();
@@ -82,7 +84,8 @@ describe("session survives a dropped socket and a hub restart (stage 4 FR-311)",
       }),
     );
     clients.push(client);
-    await client.callTool({ name: "architect_mode", arguments: { mode: "on" } });
+    const on = await client.callTool({ name: "architect_mode", arguments: { mode: "on" } });
+    firstAnswer = (on.content as { text: string }[]).map((x) => x.text);
     return client;
   }
 
@@ -157,6 +160,32 @@ describe("session survives a dropped socket and a hub restart (stage 4 FR-311)",
     expect(text).toContain(task_id);
     expect(text).toMatch(/question|вопрос/i);
     expect(sessionRow(sessionId as string).disconnected_at).toBe(null);
+  });
+
+  it("the next window sees the closed window's task on the board and in the footer, and adopts it (FR-301, FR-304, FR-305)", async () => {
+    const a = await senior();
+    const { task_id } = parse(
+      await a.callTool({ name: "start", arguments: { task: "x", repo, base_branch: "main" } }),
+    );
+    await a.close();
+    clients.splice(0);
+    const [aId] = [...hub.hosts.keys()];
+    expect(await until(() => sessionRow(aId as string).disconnected_at !== null, 4000)).toBe(true);
+
+    const b = await senior();
+    const st = await b.callTool({ name: "status", arguments: {} });
+    const texts = (st.content as { text: string }[]).map((x) => x.text);
+    expect(JSON.parse(texts[0] as string).project).toEqual([
+      expect.objectContaining({ task_id, owner: "disconnected", client: "claude-code" }),
+    ]);
+    // the footer came with the first answer after connecting, and not again within 10 minutes
+    expect(firstAnswer).toContain(`задачи без владельца: ${task_id} — забрать через adopt`);
+    expect(texts.join("\n")).not.toContain("задачи без владельца");
+    const adopted = parse(await b.callTool({ name: "adopt", arguments: { task_id } }));
+    expect(adopted).toMatchObject({ task_id, status: "running", from_client: "claude-code" });
+    const mine = parse(await b.callTool({ name: "status", arguments: {} }));
+    expect(mine.tasks.map((t: { task_id: string }) => t.task_id)).toEqual([task_id]);
+    expect(mine.project).toBeUndefined();
   });
 
   it("a shim that does not come back: the session is disconnected after the grace period", async () => {

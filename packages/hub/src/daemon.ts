@@ -136,6 +136,7 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
     });
     const sessions = new SessionRegistry(repos, config);
     service.recover();
+    service.startSweeps();
     const hubInstance = randomBytes(8).toString("hex");
     const graceMs = config.limits.disconnect_grace_seconds * 1000;
     const hosts = new Map<string, SessionHost>();

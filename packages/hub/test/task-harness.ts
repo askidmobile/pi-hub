@@ -6,6 +6,7 @@ import { defaultExtensionPath } from "../src/assets.js";
 import { resolveHubPaths } from "../src/config/paths.js";
 import { HubConfig } from "../src/config/schema.js";
 import { createLogger } from "../src/log.js";
+import { Notifier } from "../src/notify/notifier.js";
 import type { RoleRouter } from "../src/router/role-router.js";
 import { SessionRegistry } from "../src/sessions/session-registry.js";
 import { migrate, openDatabase } from "../src/storage/db.js";
@@ -45,6 +46,10 @@ export function makeHarness(
     roles?: HubConfig["roles"];
     /** Role router (stage 3); default: rules from the config. */
     router?: RoleRouter;
+    /** Notifications (stage 4); default: notify.log only, never a desktop notification. */
+    notifier?: Notifier;
+    /** Extra hub config (stage 4: orphan_after_minutes, limits, ...). */
+    config?: Record<string, unknown>;
   } = {},
 ): Harness {
   const home = join(root, "h");
@@ -61,6 +66,7 @@ export function makeHarness(
     limits: opts.noLimits
       ? { max_workers_hub: opts.maxWorkers ?? 2 }
       : { max_workers_hub: opts.maxWorkers ?? 2, max_task_usd: opts.maxUsd ?? 2 },
+    ...opts.config,
   });
   const db = openDatabase(opts.dbFile ?? join(home, "hub.db"));
   migrate(db);
@@ -75,6 +81,7 @@ export function makeHarness(
     accounting: new Accounting(repos, opts.prices),
     logger,
     ...(opts.router ? { router: opts.router } : {}),
+    notifier: opts.notifier ?? new Notifier(join(paths.logsDir, "notify.log"), null),
     pi: { bin: process.execPath, binArgs: [FAKE_WORKER], extensionPath: defaultExtensionPath() },
     timing: {
       ...(opts.noLimits ? {} : { timeLimitMs: opts.timeLimitMs ?? 20_000 }),

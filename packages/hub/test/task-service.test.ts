@@ -156,14 +156,15 @@ describe("TaskService (fake worker)", () => {
     expect(w.failure_reason).toMatch(/превышено время задачи/);
   });
 
-  it("status lists only the caller's tasks; others are not found", async () => {
+  it("status lists only the caller's tasks; a neighbour reads the result but cannot drive it (stage 4 FR-302)", async () => {
     const mine = await start(h);
     await h.service.waitFor(h.sessionId, mine.task_id, 15_000);
     const other = await h.sessions.connect({ client: "claude-code", parent_pid: 1, cwd: h.repo });
     expect(h.service.status(h.sessionId).map((r) => r.task_id)).toEqual([mine.task_id]);
     expect(h.service.status(other.session.id)).toEqual([]);
-    await expect(h.service.result(other.session.id, mine.task_id)).rejects.toMatchObject({
-      code: "not_found",
+    expect((await h.service.result(other.session.id, mine.task_id)).task_id).toBe(mine.task_id);
+    await expect(h.service.send(other.session.id, mine.task_id, "more")).rejects.toMatchObject({
+      code: "not_owner",
     });
   });
 

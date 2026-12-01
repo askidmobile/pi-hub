@@ -29,8 +29,10 @@ export const TRANSITIONS: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = 
   done: ["running"],
   failed: ["queued", "running"], // queued: escalation creates a new run; running: `send` continues the same Pi session (spec D-007)
   cancelled: [],
-  interrupted: ["running", "cancelled"],
-  orphaned: ["running", "planning", "cancelled"],
+  interrupted: ["running", "cancelled", "orphaned"],
+  // Stage 4 FR-306, D-308: only tasks waiting for a person become orphaned; adopt returns them
+  // to the status they had (`status_before_orphan`).
+  orphaned: ["running", "planning", "cancelled", "needs_input", "interrupted"],
 };
 
 export type QualityStatus = "PASS" | "FAIL" | "SKIPPED";

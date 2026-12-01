@@ -4,19 +4,23 @@ import { join, resolve } from "node:path";
 import {
   type OpenQuestion,
   type ResultEnvelope,
+  type TaskBoardRow,
   type TaskStatus,
   type TaskSummaryRow,
   TRANSITIONS,
   type UsageReport,
 } from "@pi-hub/protocol";
 import { HubError } from "../errors.js";
+import { Notifier } from "../notify/notifier.js";
 import { providerKeyEnv } from "../pi-rpc/provider-env.js";
 import { QualityGate } from "../quality/quality-gate.js";
 import { ModelSelectionError } from "../router/model-resolver.js";
 import { RoleRouter, type RouteResult, UNAVAILABLE } from "../router/role-router.js";
 import { HttpSystemOne } from "../router/system-one/adapter.js";
+import { type AdoptResult, Ownership } from "../sessions/ownership.js";
 import type { TaskPatch, TaskRow } from "../storage/repos.js";
 import { gitTopLevel } from "../workspaces/repo.js";
+import { boardRows, ownerlessLine, startLine } from "./board.js";
 import { buildEnvelope, costLine, summaryRow } from "./envelope.js";
 import { answerAsMessage, toOpenQuestion } from "./questions.js";
 import {
@@ -26,6 +30,8 @@ import {
   type ReportScope,
 } from "./usage-report.js";
 import { type RunMode, type RunnerDeps, WorkerRun } from "./worker-runner.js";
+
+const OWNERLESS_FOOTER_MS = 10 * 60_000;
 
 /** Statuses in which a task is still moving on its own. */
 export const ACTIVE_STATUSES: ReadonlySet<TaskStatus> = new Set([
@@ -51,6 +57,8 @@ export interface StartResult {
   model: string;
   route_reason: string;
   warnings: string[];
+  /** «в проекте уже идут: …» — other sessions' active tasks (stage 4 FR-301). */
+  in_project?: string;
 }
 
 export interface WaitResult {
@@ -78,6 +86,8 @@ export type TaskServiceDeps = Omit<RunnerDeps, "transition" | "quality"> & {
   quality?: QualityGate;
   /** Role selection; default: rules plus System One from config (stage 3 FR-220). */
   router?: RoleRouter;
+  /** User notifications (stage 4 FR-322); default: logs/notify.log + desktop. */
+  notifier?: Notifier;
 };
 
 export interface TaskServiceEvents {
@@ -92,14 +102,26 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
   private readonly runs = new Map<string, WorkerRun>();
   private readonly pending = new Map<string, RunMode>();
   private closed = false;
+  /** When each session last got the «задачи без владельца» footer (FR-305). */
+  private readonly ownerlessShown = new Map<string, number>();
 
   private readonly quality: QualityGate;
   private readonly router: RoleRouter;
+  private readonly ownership: Ownership;
+  private sweepTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: TaskServiceDeps) {
     super();
     this.setMaxListeners(0);
     this.router = deps.router ?? defaultRouter(deps.config, deps.secrets);
+    this.ownership = new Ownership({
+      repos: deps.repos,
+      transition: (id, to, p) => this.transition(id, to, p),
+      notifier: deps.notifier ?? new Notifier(join(deps.paths.logsDir, "notify.log")),
+      orphanAfterMinutes: deps.config.orphan_after_minutes,
+      notifyAfterMinutes: deps.config.notify_user_after_minutes,
+      logger: deps.logger,
+    });
     this.quality =
       deps.quality ??
       new QualityGate({
@@ -189,7 +211,15 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
     this.pending.set(task.id, { kind: "fresh", clarify: input.clarify === true });
     this.pump();
     const status = this.deps.repos.getTask(task.id)?.status ?? "queued";
-    return { task_id: task.id, status, model: choice.ref, route_reason: choice.reason, warnings };
+    const line = startLine(this.deps.repos.boardForProject(project.id), sessionId);
+    return {
+      task_id: task.id,
+      status,
+      model: choice.ref,
+      route_reason: choice.reason,
+      warnings,
+      ...(line ? { in_project: line } : {}),
+    };
   }
 
   /** Open worker questions of the session's tasks, per task (stage 2 FR-107). */
@@ -264,8 +294,59 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
     return this.deps.repos.listTasksByOwner(sessionId).map(summaryRow);
   }
 
+  /** Other sessions' tasks of the session's project (stage 4 FR-301). */
+  board(sessionId: string): TaskBoardRow[] {
+    const projectId = this.deps.repos.getSession(sessionId)?.project_id;
+    return projectId ? boardRows(this.deps.repos.boardForProject(projectId), sessionId) : [];
+  }
+
+  /**
+   * «задачи без владельца: …» for the footer (FR-305): on the first answer after the session
+   * appears in this hub, then at most once per 10 minutes.
+   */
+  ownerlessFooter(sessionId: string, now = Date.now()): string | null {
+    const last = this.ownerlessShown.get(sessionId);
+    if (last !== undefined && now - last < OWNERLESS_FOOTER_MS) return null;
+    const projectId = this.deps.repos.getSession(sessionId)?.project_id;
+    if (!projectId) return null;
+    const line = ownerlessLine(this.deps.repos.boardForProject(projectId), sessionId);
+    if (line) this.ownerlessShown.set(sessionId, now);
+    return line;
+  }
+
+  /** Take over a task of a disconnected session of the project (stage 4 FR-304). */
+  adopt(sessionId: string, taskId: string): AdoptResult {
+    const session = this.deps.repos.getSession(sessionId);
+    if (!session) throw new HubError("not_found", `session ${sessionId} not found`);
+    if (session.mode !== "on") {
+      throw new HubError(
+        "delegation_off",
+        "режим архитектора выключен: включите его командой /architect on",
+      );
+    }
+    return this.ownership.adopt(sessionId, taskId);
+  }
+
+  /** Orphans and long-waiting questions (FR-306, FR-322). */
+  sweepOwnership(now = Date.now()): string[] {
+    return this.ownership.sweep(now);
+  }
+
+  /** The daemon runs the sweep at start and every `everyMs`. */
+  startSweeps(everyMs = 60_000): void {
+    this.sweepOwnership();
+    this.sweepTimer = setInterval(() => {
+      try {
+        this.sweepOwnership();
+      } catch (e) {
+        this.deps.logger.error({ err: e }, "ownership sweep failed");
+      }
+    }, everyMs);
+    this.sweepTimer.unref();
+  }
+
   async result(sessionId: string, taskId: string): Promise<ResultEnvelope> {
-    const task = this.owned(sessionId, taskId);
+    const task = this.visible(sessionId, taskId);
     let changed: string[] = [];
     if (task.worktree_path && task.base_commit && existsSync(task.worktree_path)) {
       changed = await this.deps.wm
@@ -478,15 +559,39 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
   /** Graceful hub stop: running tasks become `interrupted` and can be continued with `send`. */
   async shutdown(): Promise<void> {
     this.closed = true;
+    clearInterval(this.sweepTimer);
     const runs = [...this.runs.entries()];
     for (const [id] of runs) this.transition(id, "interrupted", { pid: null });
     await Promise.all(runs.map(([, r]) => r.interrupt()));
   }
 
+  /** Only the owner waits for, answers and cancels a task (stage 4 FR-302). */
   private owned(sessionId: string, taskId: string): TaskRow {
+    const task = this.visible(sessionId, taskId);
+    if (task.owner_session_id !== sessionId) {
+      const owner = this.deps.repos.getSession(task.owner_session_id);
+      const gone = owner?.disconnected_at ? ", владелец отключён" : "";
+      throw new HubError(
+        "not_owner",
+        `задача ${taskId} принадлежит другой сессии (${owner?.client ?? "?"}${gone}): ` +
+          "смотреть — result, забрать — adopt",
+      );
+    }
+    return task;
+  }
+
+  /** Own tasks and tasks of the session's project (FR-302: `result` of a neighbour). */
+  private visible(sessionId: string, taskId: string): TaskRow {
     const task = this.deps.repos.getTask(taskId);
-    if (!task || task.owner_session_id !== sessionId) {
-      throw new HubError("not_found", `задача ${taskId} не найдена среди задач этой сессии`);
+    const projectId = this.deps.repos.getSession(sessionId)?.project_id;
+    if (
+      !task ||
+      (task.owner_session_id !== sessionId && (!projectId || task.project_id !== projectId))
+    ) {
+      throw new HubError(
+        "not_found",
+        `задача ${taskId} не найдена среди задач этой сессии и её проекта`,
+      );
     }
     return task;
   }
