@@ -4,7 +4,18 @@ import { loadProjectConfig } from "../config/load.js";
 import { CLIENT_DEFAULTS, type HubConfig } from "../config/schema.js";
 import type { ProjectRow, Repos, SeniorSessionRow } from "../storage/repos.js";
 import { gitTopLevel, remoteUrl } from "../workspaces/repo.js";
-import { redactRemote } from "./origin.js";
+import { matchProjectByOrigin, redactRemote } from "./origin.js";
+
+/** A `hello` the hub refuses with a reason the shim shows as is (stage 4 FR-308). */
+export class SessionRejected extends Error {
+  constructor(
+    public readonly reason: "no_project_for_origin" | "ambiguous_origin",
+    message: string,
+  ) {
+    super(message);
+    this.name = "SessionRejected";
+  }
+}
 
 /** sha256 of a session token: only the hash is stored (stage 4 FR-311). */
 export function tokenHash(token: string): string {
@@ -29,6 +40,9 @@ export class SessionRegistry {
     parent_pid: number;
     cwd: string;
     token?: string | undefined;
+    /** Through `ssh host pi-hub-shim --relay`: `cwd` is a path on another machine (FR-308). */
+    relay?: boolean | undefined;
+    origin?: string | undefined;
   }): Promise<{
     session: SeniorSessionRow;
     project: ProjectRow | null;
@@ -44,7 +58,7 @@ export class SessionRegistry {
       }
       // Unknown token (another hub's database, a deleted session): a fresh session.
     }
-    const root = await gitTopLevel(hello.cwd);
+    const root = hello.relay ? await this.cloneFor(hello.origin) : await gitTopLevel(hello.cwd);
     const remote = root ? await remoteUrl(root) : null;
     // No password from an https remote in the database (stage 4 plan PD-410).
     const project = root ? this.repos.upsertProject(root, remote && redactRemote(remote)) : null;
@@ -55,9 +69,23 @@ export class SessionRegistry {
       project_id: project?.id ?? null,
       mode,
     });
+    if (hello.relay) this.repos.setSessionRelay(session.id, true);
     const token = randomBytes(24).toString("base64url");
     this.repos.setSessionToken(session.id, tokenHash(token));
     return { session, project, token, resumed: false };
+  }
+
+  /** The allowed clone with the same remote as the senior's project (FR-308). */
+  private async cloneFor(origin: string | undefined): Promise<string> {
+    if (!origin) {
+      throw new SessionRejected(
+        "no_project_for_origin",
+        "у проекта на машине старшего нет remote origin: удалённому хабу нужен общий remote",
+      );
+    }
+    const match = await matchProjectByOrigin(origin, this.config.allowed_repos);
+    if (!match.ok) throw new SessionRejected(match.reason, match.message);
+    return match.repoRoot;
   }
 
   initialMode(client: ClientKind, repoRoot: string | null): DelegationMode {

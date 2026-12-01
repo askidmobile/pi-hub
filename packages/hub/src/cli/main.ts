@@ -14,6 +14,7 @@ import {
   type InitAnswers,
   splitRepos,
 } from "./init.js";
+import { explainSsh, runRemote, toRemoteUrl, writeRemoteConfig } from "./remote.js";
 import {
   formatRouterStatus,
   formatRouterTest,
@@ -72,6 +73,56 @@ async function afterRouterChange(r: RouterAnswers): Promise<void> {
   }
 }
 
+/** The local part of `pi-hub init`: answers, ~/.pi-hub, the smart router. */
+async function initLocal(
+  opts: {
+    yes?: boolean;
+    model?: string;
+    repo?: string;
+    piBin?: string;
+    extension: string[];
+  } & RouterFlags,
+  paths: ReturnType<typeof loadHub>["paths"],
+  config: ReturnType<typeof loadHub>["config"],
+): Promise<void> {
+  const existingModel = config.roles[config.default_role]?.model;
+  let answers: InitAnswers;
+  if (existingModel) {
+    console.log(`Конфиг уже есть (${paths.config}), вопросы пропущены.`);
+    answers = { model: existingModel, allowedRepos: config.allowed_repos };
+  } else if (opts.yes) {
+    if (!opts.model) {
+      console.error("pi-hub init --yes: укажите --model <провайдер>/<id модели>");
+      process.exit(2);
+    }
+    answers = {
+      model: opts.model,
+      allowedRepos: splitRepos(opts.repo ?? ""),
+      piBin: opts.piBin,
+      extensions: splitRepos(opts.extension.join(",")),
+    };
+  } else {
+    answers = { ...(await askAnswers()), piBin: opts.piBin };
+  }
+  // Non-interactive key: the provider's own variable from the caller's environment
+  // (no key on the command line, where it would land in shell history).
+  const keyVar = providerKeyEnv(answers.model.split("/")[0] ?? "");
+  if (!answers.apiKey && keyVar && process.env[keyVar]) answers.apiKey = process.env[keyVar];
+
+  const result = applyInit(answers);
+  console.log(`pi-hub: ${result.paths.home}\n${formatActions(result.actions)}`);
+
+  // Smart router (stage 3 FR-223): flags, else one question when it is not set up yet.
+  const router =
+    routerFromFlags(opts) ??
+    (!opts.yes && !config.router.system_one && process.stdin.isTTY ? await askRouter() : undefined);
+  if (router && writeRouterConfig(result.paths.config, router)) {
+    console.log(`  ${result.paths.config} — роутер записан`);
+    await afterRouterChange(router);
+    if (existingModel) console.log(RESTART_HINT);
+  }
+}
+
 /** `pi-hub` CLI: `serve`, `init`, `doctor`, `status`. */
 const program = new Command()
   .name("pi-hub")
@@ -120,6 +171,8 @@ program
   .option("--no-plugin", "do not connect the Claude Code plugin")
   .option("--no-codex", "do not install the Codex profile ~/.codex/pi-hub.config.toml")
   .option("--no-check", "skip the final doctor checks")
+  .option("--remote <host>", "the hub runs on another machine: ssh host (stage 4 FR-323)")
+  .option("--remote-command <path>", "full path of pi-hub-shim on that machine (nvm and the like)")
   .action(
     async (
       opts: {
@@ -131,47 +184,18 @@ program
         plugin: boolean;
         codex: boolean;
         check: boolean;
+        remote?: string;
+        remoteCommand?: string;
       } & RouterFlags,
     ) => {
       const { paths, config } = loadHub();
-      const existingModel = config.roles[config.default_role]?.model;
-      let answers: InitAnswers;
-      if (existingModel) {
-        console.log(`Конфиг уже есть (${paths.config}), вопросы пропущены.`);
-        answers = { model: existingModel, allowedRepos: config.allowed_repos };
-      } else if (opts.yes) {
-        if (!opts.model) {
-          console.error("pi-hub init --yes: укажите --model <провайдер>/<id модели>");
-          process.exit(2);
-        }
-        answers = {
-          model: opts.model,
-          allowedRepos: splitRepos(opts.repo ?? ""),
-          piBin: opts.piBin,
-          extensions: splitRepos(opts.extension.join(",")),
-        };
-      } else {
-        answers = { ...(await askAnswers()), piBin: opts.piBin };
-      }
-      // Non-interactive key: the provider's own variable from the caller's environment
-      // (no key on the command line, where it would land in shell history).
-      const keyVar = providerKeyEnv(answers.model.split("/")[0] ?? "");
-      if (!answers.apiKey && keyVar && process.env[keyVar]) answers.apiKey = process.env[keyVar];
-
-      const result = applyInit(answers);
-      console.log(`pi-hub: ${result.paths.home}\n${formatActions(result.actions)}`);
-
-      // Smart router (stage 3 FR-223): flags, else one question when it is not set up yet.
-      const router =
-        routerFromFlags(opts) ??
-        (!opts.yes && !config.router.system_one && process.stdin.isTTY
-          ? await askRouter()
-          : undefined);
-      if (router && writeRouterConfig(result.paths.config, router)) {
-        console.log(`  ${result.paths.config} — роутер записан`);
-        await afterRouterChange(router);
-        if (existingModel) console.log(RESTART_HINT);
-      }
+      if (opts.remote) {
+        // Stage 4 FR-323: keys, models and workers live on the build-box; here only the
+        // address, the plugins and the checks through the very ssh command the shim runs.
+        const target = { remote: toRemoteUrl(opts.remote), remote_command: opts.remoteCommand };
+        const files = writeRemoteConfig(paths, target);
+        console.log(`pi-hub: хаб на ${opts.remote}\n${files.map((f) => `  ${f}`).join("\n")}`);
+      } else await initLocal(opts, paths, config);
 
       if (opts.plugin) {
         const plugin = await connectPlugin();
@@ -217,9 +241,10 @@ program
 program
   .command("doctor")
   .description("Check config, provider key, Pi version and model, extension, git, daemon")
-  .action(async () => {
+  .option("--json", "checks as JSON (the laptop reads them through ssh, stage 4 FR-323)")
+  .action(async (opts: { json?: boolean }) => {
     const checks = await runDoctor();
-    console.log(formatChecks(checks));
+    console.log(opts.json ? JSON.stringify(checks) : formatChecks(checks));
     if (hasFailures(checks)) process.exitCode = 1;
   });
 
@@ -262,8 +287,24 @@ program
   .command("status")
   .description("Tasks of all sessions (read-only)")
   .option("-n, --limit <n>", "how many recent tasks", "50")
-  .action((opts: { limit: string }) => {
+  .action(async (opts: { limit: string }) => {
     try {
+      const { config } = loadHub();
+      if (config.transport.remote) {
+        // Stage 4 FR-324: the tasks live on the build-box.
+        const t = {
+          remote: config.transport.remote,
+          remote_command: config.transport.remote_command,
+        };
+        const r = await runRemote(t, ["status", "--limit", opts.limit], 30_000);
+        if (r.code !== 0) {
+          // 255: ssh itself failed, 127: no shim there — say what to do; else the hub's words
+          const ssh = r.code === null || r.code === 255 || r.code === 127;
+          throw new Error(ssh ? explainSsh(t, r) : (r.stderr || r.stdout).trim());
+        }
+        process.stdout.write(r.stdout);
+        return;
+      }
       console.log(formatTasks(listTasks(process.env, Number.parseInt(opts.limit, 10) || 50)));
     } catch (e) {
       console.error(`pi-hub status: ${(e as Error).message}`);

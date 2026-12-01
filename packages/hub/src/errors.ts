@@ -8,7 +8,8 @@ export type HubErrorCode =
   | "bad_state"
   | "model"
   | "missing_key"
-  | "not_owner";
+  | "not_owner"
+  | "base_not_pushed";
 
 export class HubError extends Error {
   constructor(

@@ -348,11 +348,11 @@ CREATE TABLE notifications (
 - deviated: shim вырос до 763 строк (было ~330): `session.ts` ~210, `local-socket.ts` ~130, остальное — `hook.ts` и `mcp.ts`. Это больше цели ~250 новых строк из раздела «Complexity & principle deviations»; бизнес-решений в shim по-прежнему нет, кроме правила `stop_hook_active`.
 
 ### Phase 6: Удалённый хаб (estimate: 8 h)
-- [ ] Shim `remote.ts` и режим `--relay`; `shim.json`; подмена ssh через `PI_HUB_SSH` (FR-308)
-- [ ] Хаб: сессия `relay`, сопоставление по `origin`, `fetch` и база с ноутбука, `BaseNotPushed` (FR-308, FR-312) → `session-registry.ts`, `workspace-manager.ts`, `git.ts`
-- [ ] `git push` при `done` и `pushed_remote` в конверте (FR-310) → `worker-runner.ts`
-- [ ] `init --remote`, `doctor` удалённого хаба, `pi-hub status` через ssh (FR-323, FR-324) → `cli/*`
-- [ ] Тесты через подставной ssh (сценарий, который запускает `remote_command --relay` с отдельным `PI_HUB_HOME` и клоном-«build-box» с общим bare-remote):
+- [x] Shim `remote.ts` и режим `--relay`; `shim.json`; подмена ssh через `PI_HUB_SSH` (FR-308)
+- [x] Хаб: сессия `relay`, сопоставление по `origin`, `fetch` и база с ноутбука, `BaseNotPushed` (FR-308, FR-312) → `session-registry.ts`, `workspace-manager.ts`, `git.ts`
+- [x] `git push` при `done` и `pushed_remote` в конверте (FR-310) → `worker-runner.ts`
+- [x] `init --remote`, `doctor` удалённого хаба, `pi-hub status` через ssh (FR-323, FR-324) → `cli/*`
+- [x] Тесты через подставной ssh (сценарий, который запускает `remote_command --relay` с отдельным `PI_HUB_HOME` и клоном-«build-box» с общим bare-remote):
   - задача от `start` до `done` с вопросом, хук ≤ 100 мс, ветка в bare-remote;
   - разные формы remote;
   - нет клона и два клона;
@@ -360,6 +360,11 @@ CREATE TABLE notifications (
   - ssh упал (подставная команда завершается с ошибкой) → ошибка за ≤ 15 с, хук пропускает;
   - `remote_command` не найден → подсказка `init`.
 - **Independent check:** сквозной тест сценария 4 через подставной ssh зелёный.
+- deviated: `--relay` не читает `hello` — он подключается к сокету хаба (с автозапуском демона) и копирует байты в обе стороны; `hello` с `relay: true`, `origin` и `local_head` пишет shim ноутбука. На build-box shim добавляет каталог своего `node` в `PATH` для `pi-hub serve` и `pi-hub doctor` (неинтерактивный ssh не загружает nvm). У shim появились команды `--version`, `doctor`, `status`: две последние запускают `pi-hub` (или `PI_HUB_COMMAND`) в том же окружении.
+- deviated: у удалённой сессии путь `repo` в `start` — путь ноутбука, хаб его не использует: задача создаётся в клоне, найденном по `origin` при подключении. Свежий `local_head` shim кладёт в `_meta["pi-hub/local_head"]` каждого `start` (`LocalHeadSchema` в протоколе). База удалённой задачи фиксируется при `start` в `base_commit`, `WorkspaceManager.create` берёт её вместо `base_branch`. Не удался `git fetch` — предупреждение, база ищется среди уже известных коммитов. Код ошибки — `base_not_pushed`.
+- deviated: `fetch` и `push` — методы `WorkspaceManager` (`fetchOrigin` под блокировкой репозитория, `pushBranch`), окружение — `gitNetworkEnv()` (список разрешённых переменных плюс `SSH_AUTH_SOCK`, `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_CONFIG_GLOBAL`, без ключей провайдеров). В конверте новое поле `pushed_to` (remote без пароля). Push делается, если владелец задачи на момент `done` — удалённая сессия.
+- deviated: исправлено по пути: `upsertProject(repo, null)` из `start` затирал `remote_url` проекта — теперь `COALESCE`. `init` разделён на `initLocal` и ветку `--remote`: та пишет только адрес, а плагины и проверки идут общим путём; `doctor` при `transport.remote` проверяет только удалённый хаб; у `doctor` появился флаг `--json`.
+- deviated: shim вырос до 1074 строк (`remote.ts` 143, `relay.ts` 49, `hub-socket.ts` 79 — подключение к хабу вынесено из `mcp.ts`). Решений о задачах в нём нет; разбор ошибок ssh продублирован в хабе (TD-403).
 
 ### Phase 7: Закрытие и ручные проверки (estimate: 5 h)
 - [ ] Скилы и команды `/workers adopt` для Claude Code и Codex (FR-304, FR-330) → `plugins/*`
@@ -383,16 +388,16 @@ CREATE TABLE notifications (
 | FR-305 | 3 | подвал «задачи без владельца» |
 | FR-306 | 3 | `sweepOrphans`, `status_before_orphan` |
 | FR-307 | 4 | `scheduler.ts`, `queue_reason` |
-| FR-308 | 1, 6 | `origin.ts`, `remote.ts`, `--relay`, `shim.json` |
+| FR-308 | 1, 6 ✅ | `origin.ts`, `remote.ts`, `--relay`, `shim.json` |
 | FR-309 | 5 | `hook_state`, `local-socket.ts`, `hook.ts` |
-| FR-310 | 6 | `pushBranch`, `pushed_remote` |
+| FR-310 | 6 ✅ | `pushBranch`, `pushed_remote` |
 | FR-311 | 2 | токен, `SessionHost`, `SwappableTransport`, переподключение shim |
-| FR-312 | 6 | `fetch`, `local_head`, `BaseNotPushed` |
+| FR-312 | 6 ✅ | `fetch`, `local_head`, `BaseNotPushed` |
 | FR-320 | 4 | `overlap.ts` |
 | FR-321 | 4 | `build_lock` |
 | FR-322 | 3 | `Notifier` |
-| FR-323 | 6 | `init --remote` |
-| FR-324 | 6 | `doctor`, `pi-hub status` |
+| FR-323 | 6 ✅ | `init --remote` |
+| FR-324 | 6 ✅ | `doctor`, `pi-hub status` |
 | FR-330 | 7 | скилы |
 
 ## Complexity & principle deviations
@@ -449,5 +454,7 @@ CREATE TABLE notifications (
 
 | # | Description | Phase | Priority |
 |---|-------------|-------|----------|
+| TD-403 | Разбор ошибок ssh («нужен вход по ключу», «pi-hub-shim не найден») и сборка команды ssh есть и в shim (`remote.ts`), и в хабе (`cli/remote.ts`): shim не зависит от кода хаба. Тексты надо менять в двух местах | 6 | Low |
+| TD-404 | Тест `doctor` удалённого хаба идёт ~16 с: на «build-box» запускается настоящий `pi-hub doctor` со всеми проверками | 6 | Low |
 | TD-402 | Уведомление «вопрос ждёт ответа» отправляется один раз на задачу, а не на каждый вопрос: следующий долгий вопрос той же задачи уведомления не получит | 3 | Low |
 | TD-401 | Если хаб записал ответ в сокет, который тут же умер, shim после переподключения повторит запрос, и он выполнится дважды (повторный `start` создаст вторую задачу). Нужен кэш последних ответов на хабе по id или подтверждение доставки | 2 | Low |

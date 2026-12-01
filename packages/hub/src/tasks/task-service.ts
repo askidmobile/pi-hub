@@ -12,6 +12,7 @@ import {
 } from "@pi-hub/protocol";
 import { HubError } from "../errors.js";
 import { Notifier } from "../notify/notifier.js";
+import { gitNetworkEnv } from "../pi-rpc/launcher.js";
 import { providerKeyEnv } from "../pi-rpc/provider-env.js";
 import { QualityGate } from "../quality/quality-gate.js";
 import { ModelSelectionError } from "../router/model-resolver.js";
@@ -50,6 +51,8 @@ export interface StartInput {
   base_branch: string;
   /** Plan first: the task starts in `planning` and asks with its plan (FR-125). */
   clarify?: boolean | undefined;
+  /** Remote session: branch and commit on the senior's machine right now (stage 4 FR-312). */
+  local_head?: { branch: string; commit: string } | undefined;
 }
 
 export interface StartResult {
@@ -165,7 +168,12 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
         "режим архитектора выключен: включите его командой /architect on",
       );
     }
-    const repoRoot = await gitTopLevel(resolve(input.repo));
+    // A remote session names a path on the senior's machine: its clone here was matched by
+    // `origin` at connect (stage 4 FR-308).
+    const relay = session.relay === 1;
+    const repoRoot = relay
+      ? (this.deps.repos.getProject(session.project_id ?? "")?.repo_root ?? null)
+      : await gitTopLevel(resolve(input.repo));
     if (!repoRoot) throw new HubError("not_a_repo", `${input.repo} не git-репозиторий`);
     if (!this.deps.config.allowed_repos.includes(repoRoot)) {
       throw new HubError(
@@ -173,7 +181,10 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
         `репозиторий ${repoRoot} не в allowed_repos (~/.pi-hub/config.yaml, pi-hub init)`,
       );
     }
-    if (!(await this.deps.wm.resolveCommit(repoRoot, input.base_branch))) {
+    const remoteBase = relay
+      ? await this.remoteBase(repoRoot, input.base_branch, input.local_head)
+      : null;
+    if (!relay && !(await this.deps.wm.resolveCommit(repoRoot, input.base_branch))) {
       throw new HubError("base_not_found", `ветка ${input.base_branch} не найдена в ${repoRoot}`);
     }
     let routed: RouteResult;
@@ -192,7 +203,9 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
       );
     }
     const project = this.deps.repos.upsertProject(repoRoot, null);
-    const warnings = await this.deps.wm.staleBaseReasons(repoRoot, input.base_branch);
+    const warnings = remoteBase
+      ? remoteBase.warnings
+      : await this.deps.wm.staleBaseReasons(repoRoot, input.base_branch);
     const task = this.deps.repos.insertTask({
       owner_session_id: sessionId,
       project_id: project.id,
@@ -205,6 +218,7 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
     });
     if (warnings.length)
       this.deps.repos.updateTask(task.id, { warnings_json: JSON.stringify(warnings) });
+    if (remoteBase) this.deps.repos.updateTask(task.id, { base_commit: remoteBase.commit });
     if (this.router.smart && !input.model && !input.role) this.logRoute(task.id, routed);
     this.deps.logger.info(
       { task_id: task.id, senior_session_id: sessionId, model: choice.ref },
@@ -222,6 +236,44 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
       warnings,
       ...(line ? { in_project: line } : {}),
     };
+  }
+
+  /**
+   * The base of a remote task (stage 4 FR-312, plan PD-404): `git fetch` the clone, then the
+   * laptop's commit when `base_branch` is the laptop's current branch, else `origin/<branch>`.
+   * A commit the build-box cannot see is a refusal: the senior must push it first.
+   */
+  private async remoteBase(
+    repoRoot: string,
+    baseBranch: string,
+    head: { branch: string; commit: string } | undefined,
+  ): Promise<{ commit: string; warnings: string[] }> {
+    const warnings: string[] = [];
+    try {
+      await this.deps.wm.fetchOrigin(repoRoot, gitNetworkEnv());
+    } catch (e) {
+      warnings.push(
+        `git fetch на хабе не удался, база взята из уже известных коммитов: ${(e as Error).message}`,
+      );
+    }
+    if (head && head.branch === baseBranch) {
+      const commit = await this.deps.wm.resolveCommit(repoRoot, head.commit);
+      if (!commit) {
+        throw new HubError(
+          "base_not_pushed",
+          `запушьте ветку ${baseBranch}: коммита ${head.commit.slice(0, 12)} нет на хабе и после git fetch`,
+        );
+      }
+      return { commit, warnings };
+    }
+    const commit = await this.deps.wm.resolveCommit(repoRoot, `refs/remotes/origin/${baseBranch}`);
+    if (!commit) {
+      throw new HubError(
+        "base_not_pushed",
+        `запушьте ветку ${baseBranch}: в origin клона ${repoRoot} её нет и после git fetch`,
+      );
+    }
+    return { commit, warnings };
   }
 
   /** Open worker questions of the session's tasks, per task (stage 2 FR-107). */

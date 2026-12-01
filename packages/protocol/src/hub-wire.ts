@@ -101,6 +101,13 @@ export const HelloSchema = z.object({
     .optional(),
 });
 
+/** `local_head` of a remote shim, refreshed in `_meta` of every `start` call (plan PD-404). */
+export const LOCAL_HEAD_META = "pi-hub/local_head";
+export const LocalHeadSchema = z.object({
+  branch: z.string().max(512),
+  commit: z.string().regex(/^[0-9a-f]{7,64}$/),
+});
+
 /**
  * Hub -> shim, inside the MCP stream: what the Stop hook of this session should answer right
  * now (stage 4 FR-309, plan PD-401). The shim keeps the latest one and never forwards it to the

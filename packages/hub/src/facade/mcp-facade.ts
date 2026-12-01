@@ -9,6 +9,8 @@ import {
   type ClientKind,
   DELEGATION_TOOLS,
   type DelegationTool,
+  LOCAL_HEAD_META,
+  LocalHeadSchema,
   SendInput,
   StartInput,
   TaskIdInput,
@@ -178,7 +180,14 @@ export function createSessionServer(
     delegation.set(name, tool);
   };
 
-  reg("start", StartInput.shape, (args: StartArgs) => deps.service.start(sessionId, args));
+  reg("start", StartInput.shape, (args: StartArgs, extra: ToolExtra) => {
+    // A remote shim puts the laptop's branch and commit here on every start (plan PD-404).
+    const head = LocalHeadSchema.safeParse(extra._meta?.[LOCAL_HEAD_META]);
+    return deps.service.start(sessionId, {
+      ...args,
+      ...(head.success ? { local_head: head.data } : {}),
+    });
+  });
   reg("wait", WaitInput.shape, (args: WaitArgs, extra) =>
     waitWithProgress(deps.service, sessionId, args, rule, extra),
   );
@@ -216,7 +225,7 @@ type SendArgs = z.infer<typeof SendInput>;
 type UsageArgs = z.infer<typeof UsageReportInput>;
 
 export interface ToolExtra {
-  _meta?: { progressToken?: string | number };
+  _meta?: { progressToken?: string | number; [key: string]: unknown };
   sendNotification: (n: {
     method: "notifications/progress";
     params: Record<string, unknown>;

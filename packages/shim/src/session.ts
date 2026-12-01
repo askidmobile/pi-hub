@@ -1,4 +1,4 @@
-import type net from "node:net";
+import type { Duplex } from "node:stream";
 
 /**
  * The shim side of a session that survives a dropped socket (stage 4 FR-311, plan PD-403).
@@ -19,9 +19,7 @@ export interface Ack {
 
 export type Connect = (
   token: string | undefined,
-) => Promise<
-  { ok: true; socket: net.Socket; ack: Ack; rest: Buffer } | { ok: false; message: string }
->;
+) => Promise<{ ok: true; socket: Duplex; ack: Ack; rest: Buffer } | { ok: false; message: string }>;
 
 interface Queued {
   line: string;
@@ -33,7 +31,7 @@ const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000];
 const MAX_QUEUE_BYTES = 1024 * 1024;
 
 export class ShimSession {
-  private socket: net.Socket | null = null;
+  private socket: Duplex | null = null;
   private token: string | undefined;
   private hubInstance: string | undefined;
   /** Unanswered requests with their lines: resent if the old socket swallowed them. */
@@ -51,13 +49,17 @@ export class ShimSession {
     private readonly toClient: (line: string) => void,
     private readonly opts: {
       failAfterMs?: number;
+      /** The error for a request that waited too long while the hub was away. */
+      awayMessage?: string;
+      /** Client line -> hub line (a remote shim adds the laptop's commit to `start`). */
+      rewrite?: (line: string) => string;
       onHubControl?: (msg: Record<string, unknown>) => void;
       onExit?: () => void;
     } = {},
   ) {}
 
   /** Takes over a socket that already passed the handshake. */
-  start(socket: net.Socket, ack: Ack, rest: Buffer): void {
+  start(socket: Duplex, ack: Ack, rest: Buffer): void {
     this.token = ack.token;
     this.hubInstance = ack.hub_instance;
     this.attach(socket, rest);
@@ -88,7 +90,8 @@ export class ShimSession {
     else this.opts.onExit?.();
   }
 
-  private sendLine(line: string): void {
+  private sendLine(raw: string): void {
+    const line = this.opts.rewrite ? this.opts.rewrite(raw) : raw;
     const id = requestId(line);
     if (this.socket && !this.socket.destroyed) {
       if (id !== undefined) this.inflight.set(id, line);
@@ -104,7 +107,7 @@ export class ShimSession {
     this.queueBytes += bytes;
   }
 
-  private attach(socket: net.Socket, rest: Buffer): void {
+  private attach(socket: Duplex, rest: Buffer): void {
     this.socket = socket;
     this.hubBuf = "";
     const onData = (chunk: Buffer) => {
@@ -200,7 +203,11 @@ export class ShimSession {
     const keep: Queued[] = [];
     for (const q of this.queue) {
       if (q.id !== undefined && q.at < limit) {
-        this.fail(q.id, "pi-hub недоступен: shim переподключается, повторите вызов позже");
+        this.fail(
+          q.id,
+          this.opts.awayMessage ??
+            "pi-hub недоступен: shim переподключается, повторите вызов позже",
+        );
         this.queueBytes -= Buffer.byteLength(q.line);
       } else keep.push(q);
     }

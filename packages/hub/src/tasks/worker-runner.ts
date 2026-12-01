@@ -8,7 +8,7 @@ import type { HubPaths } from "../config/paths.js";
 import type { HubConfig } from "../config/schema.js";
 import { createMasker, maskDeep } from "../log.js";
 import type { ExtensionUiRequest } from "../pi-rpc/events.js";
-import { allowlistedEnv, buildWorkerLaunch } from "../pi-rpc/launcher.js";
+import { allowlistedEnv, buildWorkerLaunch, gitNetworkEnv } from "../pi-rpc/launcher.js";
 import { PiExitedError, PiRpcClient } from "../pi-rpc/pi-rpc-client.js";
 import {
   newFailures,
@@ -501,6 +501,28 @@ export class WorkerRun {
     if (!client.hasExited) await client.stop(this.grace).catch(() => undefined);
   }
 
+  /**
+   * A task of a remote session (stage 4 FR-310): its branch goes to the clone's `origin`, so the
+   * senior can fetch it on the laptop. A refused push is a warning; the task is still done.
+   */
+  private async pushIfRemote(
+    task: TaskRow | undefined,
+    project: { repo_root: string; remote_url: string | null },
+    branch: string,
+    warnings: string[],
+  ): Promise<string | null> {
+    if (!task || this.deps.repos.getSession(task.owner_session_id)?.relay !== 1) return null;
+    try {
+      await this.deps.wm.pushBranch(project.repo_root, branch, gitNetworkEnv());
+      return project.remote_url ?? "origin";
+    } catch (e) {
+      warnings.push(
+        `git push ветки ${branch} не удался, ветка осталась на хабе в ${project.repo_root}: ${(e as Error).message}`,
+      );
+      return null;
+    }
+  }
+
   private async run(): Promise<void> {
     const { deps, task } = this;
     const project = deps.repos.getProject(task.project_id);
@@ -512,6 +534,7 @@ export class WorkerRun {
         projectId: project.id,
         repoRoot: project.repo_root,
         baseBranch: task.base_branch ?? "HEAD",
+        baseCommit: task.base_commit,
       });
       const baseCommit = task.base_commit ?? ws.baseCommit;
       mkdirSync(deps.paths.logsDir, { recursive: true });
@@ -667,8 +690,10 @@ export class WorkerRun {
       );
 
       const current = deps.repos.getTask(task.id);
+      const pushed = await this.pushIfRemote(current, project, ws.branch, warnings);
       const all = [...new Set([...parseJsonList(current?.warnings_json), ...warnings])];
       deps.transition(task.id, "done", {
+        ...(pushed ? { pushed_remote: pushed } : {}),
         summary: fin.summary,
         quality_status: quality.status,
         quality_issues_json: JSON.stringify(quality.issues),

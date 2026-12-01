@@ -284,7 +284,7 @@ export class Repos {
     this.db
       .prepare(
         `INSERT INTO projects (id, repo_root, remote_url) VALUES (?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET remote_url = excluded.remote_url`,
+         ON CONFLICT(id) DO UPDATE SET remote_url = COALESCE(excluded.remote_url, remote_url)`,
       )
       .run(id, repoRoot, remoteUrl);
     return this.getProject(id) as ProjectRow;

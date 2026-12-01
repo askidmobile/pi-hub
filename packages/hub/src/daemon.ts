@@ -24,7 +24,7 @@ import { createLogger } from "./log.js";
 import { HookResolver } from "./sessions/hook-resolver.js";
 import { HookService } from "./sessions/hook-service.js";
 import { SessionHost } from "./sessions/session-host.js";
-import { SessionRegistry } from "./sessions/session-registry.js";
+import { SessionRegistry, SessionRejected } from "./sessions/session-registry.js";
 import { migrate, openDatabase } from "./storage/db.js";
 import { Repos } from "./storage/repos.js";
 import { pidAlive, TaskService } from "./tasks/task-service.js";
@@ -170,7 +170,15 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
     server = await listenUnix(
       paths.socket,
       async (hello) => {
-        const { session, token, resumed } = await sessions.connect(hello);
+        let connected: Awaited<ReturnType<SessionRegistry["connect"]>>;
+        try {
+          connected = await sessions.connect(hello);
+        } catch (e) {
+          if (!(e instanceof SessionRejected)) throw e;
+          logger.warn({ client: hello.client, reason: e.reason }, "remote session refused");
+          return { ok: false, reason: e.reason, message: e.message };
+        }
+        const { session, token, resumed } = connected;
         logger.info(
           {
             senior_session_id: session.id,
@@ -178,6 +186,7 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
             parent_pid: hello.parent_pid,
             shim_pid: hello.pid,
             resumed,
+            relay: hello.relay === true,
           },
           resumed ? "senior session reconnected" : "senior session connected",
         );

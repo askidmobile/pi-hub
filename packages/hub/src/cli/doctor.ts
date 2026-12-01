@@ -14,6 +14,7 @@ import { type PiModelInfo, PiRpcClient } from "../pi-rpc/pi-rpc-client.js";
 import { providerKeyEnv } from "../pi-rpc/provider-env.js";
 import { parseModelRef } from "../router/model-resolver.js";
 import { inspectProfile, skillPath, skillState } from "./codex-profile.js";
+import { remoteChecks } from "./remote.js";
 import { FAILURES_WARN_AT, failuresInRow } from "./router.js";
 
 /**
@@ -58,6 +59,12 @@ export async function runDoctor(
     checks.push(fail("конфиг", `${paths.config} не найден: запустите pi-hub init`));
   } else {
     checks.push(ok("конфиг", paths.config));
+  }
+
+  // Stage 4 FR-324: the hub, keys and workers live on the build-box; check them there.
+  if (config.transport.remote) {
+    const { remote, remote_command } = config.transport;
+    return [...checks, ...(await remoteChecks({ remote, remote_command }, env))];
   }
 
   const defaultModel = config.roles[config.default_role]?.model;

@@ -69,6 +69,19 @@ export function allowlistedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Pr
   return env;
 }
 
+/**
+ * Environment of `git fetch` / `git push` on the build-box (stage 4 FR-310, FR-312): the
+ * allowlist plus what ssh and git need to reach the remote. Never a provider key.
+ */
+export function gitNetworkEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = allowlistedEnv(base);
+  for (const k of ["SSH_AUTH_SOCK", "GIT_SSH_COMMAND", "GIT_SSH", "GIT_CONFIG_GLOBAL"]) {
+    const v = base[k];
+    if (v !== undefined) env[k] = v;
+  }
+  return env;
+}
+
 export function workerEnv(input: WorkerLaunchInput): NodeJS.ProcessEnv {
   const env = allowlistedEnv(input.baseEnv ?? process.env);
   env.PI_CODING_AGENT_DIR = input.piAgentDir;

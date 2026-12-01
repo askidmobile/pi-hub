@@ -75,6 +75,7 @@ function rawEnvelope(input: {
     summary: task.summary ?? "",
     assumptions: parseJsonList(task.assumptions_json),
     branch: task.branch ?? "",
+    ...(task.pushed_remote ? { pushed_to: task.pushed_remote } : {}),
     changed_files: capFiles(input.changedFiles),
     quality: {
       status: task.quality_status ?? "SKIPPED",

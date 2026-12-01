@@ -85,10 +85,15 @@ export class WorkspaceManager {
     projectId: string;
     repoRoot: string;
     baseBranch: string;
+    /** A commit fixed at `start` (remote session: the laptop's commit, stage 4 FR-312). */
+    baseCommit?: string | null | undefined;
   }): Promise<Workspace> {
     const branch = branchFor(input.taskId);
     const path = this.worktreePath(input.projectId, input.taskId);
-    const baseCommit = await this.resolveCommit(input.repoRoot, input.baseBranch);
+    const baseCommit = await this.resolveCommit(
+      input.repoRoot,
+      input.baseCommit ?? input.baseBranch,
+    );
     if (!baseCommit) throw new BaseBranchNotFoundError(input.repoRoot, input.baseBranch);
     if (existsSync(join(path, ".git"))) return { path, branch, baseCommit };
     mkdirSync(dirname(path), { recursive: true });
@@ -96,6 +101,24 @@ export class WorkspaceManager {
       git(input.repoRoot, ["worktree", "add", "-q", "-b", branch, path, baseCommit]),
     );
     return { path, branch, baseCommit };
+  }
+
+  /**
+   * `git fetch origin` of a clone on the build-box before a remote task (stage 4 FR-312).
+   * Under the repository lock: a fetch and a `worktree add` must not race on refs.
+   */
+  fetchOrigin(repoRoot: string, env: NodeJS.ProcessEnv): Promise<void> {
+    return this.lock
+      .run(repoRoot, () => git(repoRoot, ["fetch", "-q", "origin"], { timeoutMs: 60_000, env }))
+      .then(() => undefined);
+  }
+
+  /** Pushes the task branch to the clone's `origin` (stage 4 FR-310). */
+  pushBranch(repoRoot: string, branch: string, env: NodeJS.ProcessEnv): Promise<void> {
+    return git(repoRoot, ["push", "-q", "origin", `${branch}:refs/heads/${branch}`], {
+      timeoutMs: 60_000,
+      env,
+    }).then(() => undefined);
   }
 
   /** Runs the project `setup` command in the worktree before the worker starts. */

@@ -17,6 +17,8 @@ export interface ResultEnvelope {
   summary: string;
   assumptions: string[];
   branch: string;
+  /** Remote hub: the branch was pushed to this remote (stage 4 FR-310). */
+  pushed_to?: string;
   changed_files: string[];
   quality: QualityResult;
   usage: UsageSummary;

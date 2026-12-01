@@ -97,16 +97,16 @@
 5. Готовая ветка уходит через `git push` в общий remote. Старший забирает её на ноутбук и сливает.
 
 **Acceptance criteria (Given / When / Then):**
-- [ ] Given на ноутбуке `transport.remote: ssh://build-box`, when старший в клоне с remote R вызывает `start`, then задача создаётся в клоне build-box с тем же remote R; worktree и логи — на build-box.
-- [ ] Given на build-box нет разрешённого клона с remote R, when `start`, then отказ «на build-box нет разрешённого репозитория с remote R» без создания задачи.
-- [ ] Given на ноутбуке remote `git@github.com:a/b.git`, а на build-box `https://github.com/a/b`, when `start`, then клон найден.
-- [ ] Given на build-box два разрешённых клона с remote R, when `start`, then отказ со списком обоих путей.
-- [ ] Given на ноутбуке коммит базы, которого нет в `origin`, when `start`, then хаб делает fetch, коммит не находит и отказывает «запушьте ветку X»; если коммит есть в `origin`, worktree создаётся от него.
+- [x] Given на ноутбуке `transport.remote: ssh://build-box`, when старший в клоне с remote R вызывает `start`, then задача создаётся в клоне build-box с тем же remote R; worktree и логи — на build-box.
+- [x] Given на build-box нет разрешённого клона с remote R, when `start`, then отказ «на build-box нет разрешённого репозитория с remote R» без создания задачи.
+- [x] Given на ноутбуке remote `git@github.com:a/b.git`, а на build-box `https://github.com/a/b`, when `start`, then клон найден.
+- [x] Given на build-box два разрешённых клона с remote R, when `start`, then отказ со списком обоих путей.
+- [x] Given на ноутбуке коммит базы, которого нет в `origin`, when `start`, then хаб делает fetch, коммит не находит и отказывает «запушьте ветку X»; если коммит есть в `origin`, worktree создаётся от него.
 - [ ] Given shim на build-box установлен через nvm и не виден в PATH неинтерактивного ssh, when задан `remote_command` с полным путём, then подключение работает; без него `init --remote` сообщает «pi-hub-shim не найден на build-box: укажите remote_command».
 - [ ] Given ssh требует пароль или подтверждение ключа хоста, when shim подключается, then он не зависает: ошибка за ≤ 15 с с подсказкой настроить ssh по ключу.
-- [ ] Given удалённый хаб и вопрос воркера, when старший заканчивает ход, then хук Stop блокирует его с текстом вопроса за ≤ 100 мс (95-й перцентиль, 20 запусков); `wait` и подвал работают как локально.
-- [ ] Given удалённый хаб недоступен (ssh упал), when старший вызывает инструмент, then ответ с понятной ошибкой «хаб build-box недоступен: …» за ≤ 15 с; хук пропускает ход за ≤ 100 мс.
-- [ ] Given задача `done` на build-box, when старший вызывает `result`, then в конверте указаны ветка и remote, куда она отправлена; при отказе `git push` — предупреждение с причиной.
+- [x] Given удалённый хаб и вопрос воркера, when старший заканчивает ход, then хук Stop блокирует его с текстом вопроса за ≤ 100 мс (95-й перцентиль, 20 запусков); `wait` и подвал работают как локально.
+- [x] Given удалённый хаб недоступен (ssh упал), when старший вызывает инструмент, then ответ с понятной ошибкой «хаб build-box недоступен: …» за ≤ 15 с; хук пропускает ход за ≤ 100 мс.
+- [x] Given задача `done` на build-box, when старший вызывает `result`, then в конверте указаны ветка и remote, куда она отправлена; при отказе `git push` — предупреждение с причиной.
 - [ ] Ручная проверка: хаб на реальной второй машине автора, старший — Claude Code или Codex на ноутбуке. Задача с вопросом доходит до `done`, ветка слита на ноутбуке.
 
 ## 5. Functional requirements
