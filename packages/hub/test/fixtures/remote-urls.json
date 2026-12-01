@@ -1,0 +1,39 @@
+{
+  "_comment": "Stage 4 plan phase 0: remote URL forms and their normalized key (host/path). One group = one repository; different groups must not match.",
+  "same": [
+    {
+      "key": "github.com/askidmobile/pi-hub",
+      "urls": [
+        "git@github.com:askidmobile/pi-hub.git",
+        "git@github.com:askidmobile/pi-hub",
+        "ssh://git@github.com/askidmobile/pi-hub.git",
+        "ssh://git@github.com:22/askidmobile/pi-hub",
+        "https://github.com/askidmobile/pi-hub.git",
+        "https://github.com/askidmobile/pi-hub",
+        "https://github.com/askidmobile/pi-hub/",
+        "https://user@github.com/askidmobile/pi-hub.git",
+        "https://user:secret-token@github.com/askidmobile/pi-hub.git",
+        "https://GitHub.com/askidmobile/pi-hub.git",
+        "git://github.com/askidmobile/pi-hub.git"
+      ]
+    },
+    {
+      "key": "gitlab.example.com/group/sub/project",
+      "urls": [
+        "git@gitlab.example.com:group/sub/project.git",
+        "ssh://git@gitlab.example.com:2222/group/sub/project.git",
+        "https://gitlab.example.com/group/sub/project.git"
+      ]
+    },
+    {
+      "key": "/srv/git/app",
+      "urls": ["/srv/git/app.git", "/srv/git/app", "file:///srv/git/app.git"]
+    }
+  ],
+  "different": [
+    ["github.com/askidmobile/pi-hub", "github.com/askidmobile/pi-hub-fork"],
+    ["github.com/askidmobile/pi-hub", "gitlab.com/askidmobile/pi-hub"],
+    ["github.com/askidmobile/pi-hub", "github.com/AskidMobile/pi-hub"]
+  ],
+  "never_in_key": ["secret-token", "user@", "git@"]
+}
