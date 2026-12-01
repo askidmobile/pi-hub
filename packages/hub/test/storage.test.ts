@@ -79,7 +79,7 @@ describe("migrations", () => {
       `INSERT INTO steps (task_id, seq, model, provider, cost, cost_source, created_at)
        VALUES (?, 1, 'm', 'p', 0.25, 'pi_event', '2026-11-26T00:00:00Z')`,
     ).run(t.id);
-    expect(migrate(db)).toEqual([4, 5]);
+    expect(migrate(db)).toEqual([4, 5, 6]);
     const step = db.prepare("SELECT * FROM steps WHERE task_id = ?").get(t.id) as {
       cost: number;
       cost_source: string;
@@ -137,7 +137,7 @@ describe("migrations", () => {
       `INSERT INTO steps (task_id, seq, model, provider, cost, cost_source, created_at)
        VALUES (?, 1, 'glm-5.3-flash', '9router', 0.1, 'pi_event', '2026-11-27T10:01:00Z')`,
     ).run(done.id);
-    expect(migrate(db)).toEqual([5]);
+    expect(migrate(db)).toEqual([5, 6]);
     expect(repos.modelRuns(done.id)).toEqual([
       {
         task_id: done.id,
@@ -158,6 +158,43 @@ describe("migrations", () => {
     expect(step.kind).toBe("worker");
     expect(() =>
       db.prepare("UPDATE steps SET kind = 'other' WHERE task_id = ?").run(done.id),
+    ).toThrow();
+    db.close();
+  });
+
+  it("migrates a stage 3 database (schema 5): old sessions are disconnected (stage 4)", () => {
+    const stage3 = join(dir.path, "m3");
+    mkdirSync(stage3);
+    for (const m of listMigrations().filter((x) => x.version <= 5))
+      writeFileSync(join(stage3, m.name), m.sql);
+    const db = openDatabase(join(dir.path, "hub.db"));
+    migrate(db, stage3);
+    const repos = new Repos(db);
+    const p = repos.upsertProject("/repo/a", null);
+    const s = repos.createSession({ client: "codex", parent_pid: 1, project_id: p.id, mode: "on" });
+    const t = repos.insertTask({
+      owner_session_id: s.id,
+      project_id: p.id,
+      task_text: "x",
+      base_branch: "main",
+      role: "code",
+      model: "fake/success",
+      routed_by: "rules",
+      route_reason: "default role",
+    });
+    expect(migrate(db)).toEqual([6]);
+    const after = repos.getSession(s.id);
+    expect(after?.disconnected_at).toMatch(/^\d{4}-\d{2}-\d{2}T.+Z$/);
+    expect(after).toMatchObject({ token_hash: null, relay: 0 });
+    expect(repos.getTask(t.id)).toMatchObject({
+      owner_session_id: s.id,
+      adopted_from_session_id: null,
+      status_before_orphan: null,
+      queue_reason: null,
+      pushed_remote: null,
+    });
+    expect(() =>
+      db.prepare("UPDATE tasks SET status_before_orphan = 'running' WHERE id = ?").run(t.id),
     ).toThrow();
     db.close();
   });
@@ -449,6 +486,88 @@ describe("repos", () => {
         resume_status: "running",
       }),
     ).toThrow();
+  });
+
+  it("stage 4: session token, disconnect mark and relay flag", () => {
+    const { session } = seed();
+    expect(repos.getSession(session.id)).toMatchObject({
+      token_hash: null,
+      disconnected_at: null,
+      relay: 0,
+    });
+    repos.setSessionToken(session.id, "h1");
+    expect(repos.sessionByTokenHash("h1")?.id).toBe(session.id);
+    expect(repos.sessionByTokenHash("h2")).toBeUndefined();
+    repos.markDisconnected(session.id, "2026-12-01T10:00:00.000Z");
+    expect(repos.getSession(session.id)?.disconnected_at).toBe("2026-12-01T10:00:00.000Z");
+    repos.markDisconnected(session.id, null);
+    expect(repos.getSession(session.id)?.disconnected_at).toBe(null);
+    repos.setSessionRelay(session.id, true);
+    expect(repos.getSession(session.id)?.relay).toBe(1);
+    const other = repos.createSession({
+      client: "codex",
+      parent_pid: 1,
+      project_id: null,
+      mode: "off",
+    });
+    expect(() => repos.setSessionToken(other.id, "h1")).toThrow(); // token hashes are unique
+  });
+
+  it("stage 4: ownership moves atomically, once (FR-304)", () => {
+    const { project, session } = seed();
+    const t = repos.insertTask(newTask(session.id, project.id));
+    const a = repos.createSession({
+      client: "codex",
+      parent_pid: 2,
+      project_id: project.id,
+      mode: "on",
+    });
+    const b = repos.createSession({
+      client: "mcp",
+      parent_pid: 3,
+      project_id: project.id,
+      mode: "on",
+    });
+    expect(repos.setOwner(t.id, a.id, session.id)).toBe(true);
+    expect(repos.setOwner(t.id, b.id, session.id)).toBe(false); // the second adopt loses
+    expect(repos.getTask(t.id)).toMatchObject({
+      owner_session_id: a.id,
+      adopted_from_session_id: session.id,
+    });
+    expect(repos.getTask(t.id)?.adopted_at).toBeTruthy();
+    expect(() => repos.updateTask(t.id, { owner_session_id: b.id } as never)).toThrow();
+  });
+
+  it("stage 4: project board with owner client and disconnect time (FR-301)", () => {
+    const { project, session } = seed();
+    const other = repos.upsertProject("/repo/b", null);
+    const mine = repos.insertTask(newTask(session.id, project.id));
+    const codex = repos.createSession({
+      client: "codex",
+      parent_pid: 2,
+      project_id: project.id,
+      mode: "on",
+    });
+    const theirs = repos.insertTask(newTask(codex.id, project.id));
+    repos.updateTask(theirs.id, { status: "running" });
+    repos.markDisconnected(codex.id, "2026-12-01T10:00:00.000Z");
+    repos.insertTask(newTask(session.id, other.id));
+    const board = repos.boardForProject(project.id);
+    expect(board.map((t) => t.id)).toEqual([theirs.id, mine.id]);
+    expect(board[0]).toMatchObject({
+      owner_client: "codex",
+      owner_disconnected_at: "2026-12-01T10:00:00.000Z",
+    });
+    expect(board[1]).toMatchObject({ owner_client: "claude-code", owner_disconnected_at: null });
+    expect(repos.boardForProject(project.id, ["running"]).map((t) => t.id)).toEqual([theirs.id]);
+  });
+
+  it("stage 4: one notification per task and kind (FR-322)", () => {
+    const { project, session } = seed();
+    const t = repos.insertTask(newTask(session.id, project.id));
+    expect(repos.claimNotification(t.id, "orphaned")).toBe(false);
+    expect(repos.claimNotification(t.id, "orphaned")).toBe(true);
+    expect(repos.claimNotification(t.id, "question_waiting")).toBe(false);
   });
 
   it("finds sessions by parent pid and by project", () => {

@@ -11,7 +11,19 @@ export interface Hello {
   pid: number; // the shim process itself, for logs and doctor
   /** Working directory of the senior agent; the hub resolves the git root and remote itself. */
   cwd: string;
+  /** Reconnect token from a previous `hello_ack` (stage 4 FR-311). */
   token?: string;
+  /** Came through `ssh host pi-hub-shim --relay` from another machine (FR-308). */
+  relay?: boolean;
+  /** `origin` of the project on the senior's machine; the hub matches its clone by it (FR-308). */
+  origin?: string;
+  /** Current branch and commit on the senior's machine (FR-312). */
+  local_head?: LocalHead;
+}
+
+export interface LocalHead {
+  branch: string;
+  commit: string;
 }
 
 export interface HelloAck {
@@ -19,11 +31,21 @@ export interface HelloAck {
   protocol_version: string;
   senior_session_id: string;
   mode: "on" | "off";
+  /** Token for the next reconnect of this session (FR-311). */
+  token: string;
+  /** true: the same session came back (its tasks and questions are kept). */
+  resumed: boolean;
 }
 
 export interface HelloReject {
   type: "hello_reject";
-  reason: "incompatible_protocol" | "unauthorized" | "project_not_allowed";
+  reason:
+    | "incompatible_protocol"
+    | "unauthorized"
+    | "project_not_allowed"
+    | "bad_hello"
+    | "no_project_for_origin"
+    | "ambiguous_origin";
   message: string;
 }
 
@@ -60,5 +82,33 @@ export const HelloSchema = z.object({
   parent_pid: z.number().int(),
   pid: z.number().int(),
   cwd: z.string(),
-  token: z.string().optional(),
+  token: z.string().max(256).optional(),
+  relay: z.boolean().optional(),
+  origin: z.string().max(2048).optional(),
+  local_head: z
+    .object({ branch: z.string().max(512), commit: z.string().regex(/^[0-9a-f]{7,64}$/) })
+    .optional(),
 });
+
+/**
+ * Hub -> shim, inside the MCP stream: what the Stop hook of this session should answer right
+ * now (stage 4 FR-309, plan PD-401). The shim keeps the latest one and never forwards it to the
+ * client. The decision is the hub's; the shim only remembers it.
+ */
+export const HOOK_STATE_METHOD = "notifications/pi-hub/hook_state";
+export const HookStateSchema = z.object({
+  block: z.boolean(),
+  reason: z.string().max(1024).optional(),
+  question_ids: z.array(z.string()).max(50),
+});
+export type HookState = z.infer<typeof HookStateSchema>;
+
+/**
+ * Shim -> hub, a line outside JSON-RPC: the hook showed these questions, do not block on them
+ * again (FR-309, stage 2 FR-108 «once»).
+ */
+export const HookShownSchema = z.object({
+  type: z.literal("hook_shown"),
+  question_ids: z.array(z.string()).max(50),
+});
+export type HookShown = z.infer<typeof HookShownSchema>;

@@ -93,6 +93,16 @@ export const HubConfig = z
         /** Keep short: macOS limits unix socket paths to ~104 bytes. Defaults to <home>/hub.sock. */
         unix_socket: z.string().max(100).optional(),
         http: z.object({ host: z.literal("127.0.0.1"), port: z.number() }).optional(),
+        /**
+         * Stage 4 FR-308: the hub runs on another machine, reached as `ssh://[user@]host[:port]`.
+         * Set on the senior's machine only; the build-box itself keeps the unix socket.
+         */
+        remote: z
+          .string()
+          .regex(/^ssh:\/\/[^\s/@]+(@[^\s/@]+)?$/, "expected ssh://[user@]host[:port]")
+          .optional(),
+        /** Full path of pi-hub-shim on the build-box when non-interactive ssh does not see it (nvm). */
+        remote_command: z.string().min(1).optional(),
       })
       .prefault({}),
     limits: z
@@ -106,6 +116,10 @@ export const HubConfig = z
          */
         max_task_minutes: z.number().int().positive().optional(),
         max_task_usd: z.number().positive().optional(),
+        /** Stage 4 FR-321: quality checks queue per project (default) or across the machine. */
+        build_lock: z.enum(["project", "machine"]).default("project"),
+        /** Stage 4 FR-303: a dropped shim has this long to reconnect before its tasks are ownerless. */
+        disconnect_grace_seconds: z.number().int().nonnegative().default(60),
       })
       .prefault({}),
     clients: z.partialRecord(z.enum(["claude-code", "codex", "mcp"]), ClientRule).default({}),
@@ -163,5 +177,10 @@ export const ProjectConfig = z.object({
       timeout_minutes: z.number().int().positive().default(15),
     })
     .optional(),
+  /**
+   * Stage 4 FR-320: extra globs left out of the file overlap warning (lock files always are).
+   * Patterns are matched against repository-relative paths.
+   */
+  overlap_ignore: z.array(z.string().min(1)).optional(),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;

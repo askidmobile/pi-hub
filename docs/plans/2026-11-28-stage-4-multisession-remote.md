@@ -1,7 +1,7 @@
 # Plan: Этап 4 — многосессионность и удалённая работа
 
 **Date:** 2026-11-28
-**Status:** 📝 Planning
+**Status:** 🔄 Implementing
 **Priority:** P1
 **Specification:** [docs/specs/2026-11-28-stage-4-multisession-remote.md](../specs/2026-11-28-stage-4-multisession-remote.md)
 
@@ -274,12 +274,16 @@ CREATE TABLE notifications (
 - **Independent check:** решения PD-401… записаны в плане.
 
 ### Phase 1: Данные, протокол, конфиг (estimate: 4 h)
-- [ ] Миграция `006_multisession.sql` и методы `repos.ts` → `storage/*`
-- [ ] [P] Протокол 1.0: `hello`/`hello_ack`, `adopt`, `TaskBoardRow`, `hook_state` → `packages/protocol/src/*`
-- [ ] [P] Конфиг: `build_lock`, `transport.remote/remote_command`, `disconnect_grace_seconds`, `overlap_ignore` → `config/schema.ts`
-- [ ] `sessions/origin.ts`: нормализация и сопоставление по remote
-- [ ] Тесты: миграция на БД этапа 3 (старые сессии отключены), нормализация remote, несовместимая версия протокола → понятный отказ
+- [x] Миграция `006_multisession.sql` и методы `repos.ts` → `storage/*`
+- [x] [P] Протокол 1.0: `hello`/`hello_ack`, `adopt`, `TaskBoardRow`, `hook_state` → `packages/protocol/src/*`
+- [x] [P] Конфиг: `build_lock`, `transport.remote/remote_command`, `disconnect_grace_seconds`, `overlap_ignore` → `config/schema.ts`
+- [x] `sessions/origin.ts`: нормализация и сопоставление по remote
+- [x] Тесты: миграция на БД этапа 3 (старые сессии отключены), нормализация remote, несовместимая версия протокола → понятный отказ
 - **Independent check:** `pnpm test`, `pnpm typecheck` зелёные.
+- deviated: отдельных `setQueueReason`, `setPushedRemote` нет — эти поля меняет `updateTask` (добавлены в разрешённые). `connectedSessionsForProject` не нужен: живое соединение хаб знает в памяти (фаза 2), а `boardForProject` отдаёт задачи проекта вместе с клиентом и `disconnected_at` владельца. Вместо пары `notificationSent`/`recordNotification` — один атомарный `claimNotification`. Владельца меняет только `setOwner` (`owner_session_id`, `adopted_*` нельзя изменить через `updateTask`).
+- deviated: `adopt` объявлен в протоколе (`DELEGATION_TOOLS`, описание), а регистрируется в фасаде в фазе 3 вместе с логикой. Пока инструмент не виден клиентам, тест списка инструментов не меняется.
+- deviated: `overlap_ignore` в `.pi-hub.toml` необязательный, без значения по умолчанию: иначе каждый, кто собирает `ProjectConfig` в коде и тестах, должен его указывать. Потребитель (фаза 4) берёт `?? []`.
+- deviated: по PD-410 remote проекта хранится в базе без пароля (`redactRemote` в `SessionRegistry.connect`). В `hello_reject` добавлены причины `bad_hello`, `no_project_for_origin`, `ambiguous_origin`. Тест хука этапа 2 брал версию протокола строкой `"0.2.0"` — теперь берёт `PROTOCOL_VERSION`.
 
 ### Phase 2: Сессия переживает обрыв (estimate: 8 h)
 - [ ] `SwappableTransport` и `SessionHost`; `daemon.ts` — карта хостов, таймер отключения (FR-311, FR-303)

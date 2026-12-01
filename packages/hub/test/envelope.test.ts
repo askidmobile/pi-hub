@@ -33,6 +33,11 @@ const task: TaskRow = {
   quality_issues_json: "[]",
   quality_log_path: null,
   first_try_pass: null,
+  adopted_from_session_id: null,
+  adopted_at: null,
+  status_before_orphan: null,
+  queue_reason: null,
+  pushed_remote: null,
 };
 
 const usage = {

@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { PROTOCOL_VERSION } from "@pi-hub/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { questionCell } from "../src/cli/status.js";
 import { pendingLine } from "../src/facade/mcp-facade.js";
@@ -101,7 +102,7 @@ describe("HookResolver and HookService", () => {
   const service = () => new HookService(repos, resolver(), join(dir.path, "logs", "hooks.log"));
   const q = (pid: number, extra: Record<string, unknown> = {}) => ({
     type: "hook_query" as const,
-    protocol_version: "0.2.0",
+    protocol_version: PROTOCOL_VERSION,
     event: "stop" as const,
     client: "claude-code" as const,
     pid,

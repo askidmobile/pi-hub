@@ -3,6 +3,7 @@ import { loadProjectConfig } from "../config/load.js";
 import { CLIENT_DEFAULTS, type HubConfig } from "../config/schema.js";
 import type { ProjectRow, Repos, SeniorSessionRow } from "../storage/repos.js";
 import { gitTopLevel, remoteUrl } from "../workspaces/repo.js";
+import { redactRemote } from "./origin.js";
 
 /**
  * Senior sessions (spec FR-004, FR-006): one per shim connection, keyed by the agent's PID
@@ -21,7 +22,9 @@ export class SessionRegistry {
     cwd: string;
   }): Promise<{ session: SeniorSessionRow; project: ProjectRow | null }> {
     const root = await gitTopLevel(hello.cwd);
-    const project = root ? this.repos.upsertProject(root, await remoteUrl(root)) : null;
+    const remote = root ? await remoteUrl(root) : null;
+    // No password from an https remote in the database (stage 4 plan PD-410).
+    const project = root ? this.repos.upsertProject(root, remote && redactRemote(remote)) : null;
     const mode = this.initialMode(hello.client, root);
     const session = this.repos.createSession({
       client: hello.client,

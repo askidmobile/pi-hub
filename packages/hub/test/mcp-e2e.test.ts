@@ -274,6 +274,29 @@ describe("MCP over shim with an in-process daemon", () => {
     });
     expect(reply).toContain("update the hub");
   });
+
+  it("a stage 3 shim (protocol 0.2) is told to update the plugin (stage 4 PD-405)", async () => {
+    const reply = await new Promise<string>((resolve) => {
+      const s = net.connect(hub.paths.socket, () => {
+        s.write(
+          `${JSON.stringify({ type: "hello", protocol_version: "0.2.0", client: "mcp", parent_pid: 1, pid: 2, cwd: repo })}\n`,
+        );
+      });
+      let buf = "";
+      s.on("data", (d) => {
+        buf += d.toString();
+        if (buf.includes("\n")) {
+          s.destroy();
+          resolve(buf);
+        }
+      });
+    });
+    expect(JSON.parse(reply)).toMatchObject({
+      type: "hello_reject",
+      reason: "incompatible_protocol",
+    });
+    expect(reply).toContain("update the plugin");
+  });
 });
 
 describe("shim autostart and stub", () => {

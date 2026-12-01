@@ -29,6 +29,12 @@ export interface SeniorSessionRow {
   connected_at: string;
   last_seen_at: string;
   token_id: string | null;
+  /** sha256 of the reconnect token (stage 4 FR-311); the token itself lives in the shim. */
+  token_hash: string | null;
+  /** Set once the shim has not come back within the grace period (FR-303). */
+  disconnected_at: string | null;
+  /** 1: connected through ssh from another machine (FR-308). */
+  relay: number;
 }
 
 export interface TaskRow {
@@ -63,12 +69,38 @@ export interface TaskRow {
   quality_log_path: string | null;
   /** 1 / 0 / NULL: the first model passed its first check (stage 3 FR-205, D-215). */
   first_try_pass: number | null;
+  /** Stage 4: the last ownership transfer (FR-304). */
+  adopted_from_session_id: string | null;
+  adopted_at: string | null;
+  /** Status to return to when an orphaned task is adopted (FR-306). */
+  status_before_orphan: "needs_input" | "interrupted" | null;
+  /** Why a queued task waits: «лимит проекта 2/2» (FR-307). */
+  queue_reason: string | null;
+  /** `origin <branch>` the branch was pushed to by a remote hub (FR-310). */
+  pushed_remote: string | null;
 }
 
-/** Columns a caller may change after insert. `id`, `owner_session_id`, `project_id`, `created_at` are fixed. */
+/**
+ * Columns a caller may change after insert. `id`, `project_id`, `created_at` are fixed;
+ * the owner changes only through `setOwner` (atomic, stage 4 FR-304).
+ */
 export type TaskPatch = Partial<
-  Omit<TaskRow, "id" | "owner_session_id" | "project_id" | "created_at">
+  Omit<
+    TaskRow,
+    | "id"
+    | "owner_session_id"
+    | "project_id"
+    | "created_at"
+    | "adopted_from_session_id"
+    | "adopted_at"
+  >
 >;
+
+/** A task on the project board (stage 4 FR-301) with its owner session's state. */
+export type BoardTaskRow = TaskRow & {
+  owner_client: ClientKind;
+  owner_disconnected_at: string | null;
+};
 
 export interface NewTask {
   owner_session_id: string;
@@ -221,6 +253,9 @@ const TASK_PATCHABLE = new Set<keyof TaskPatch>([
   "quality_issues_json",
   "quality_log_path",
   "first_try_pass",
+  "status_before_orphan",
+  "queue_reason",
+  "pushed_remote",
 ]);
 
 /** Deterministic project id: the same repository always maps to the same row. */
@@ -323,6 +358,28 @@ export class Repos {
       .all(projectId, ...(client ? [client] : [])) as unknown as SeniorSessionRow[];
   }
 
+  /** Stage 4 FR-311: the session a reconnecting shim proves with its token. */
+  setSessionToken(id: string, tokenHash: string): void {
+    this.db.prepare("UPDATE senior_sessions SET token_hash = ? WHERE id = ?").run(tokenHash, id);
+  }
+
+  sessionByTokenHash(tokenHash: string): SeniorSessionRow | undefined {
+    return this.db.prepare("SELECT * FROM senior_sessions WHERE token_hash = ?").get(tokenHash) as
+      | SeniorSessionRow
+      | undefined;
+  }
+
+  /** `at` = when the grace period ran out (FR-303); `null` = the shim is back. */
+  markDisconnected(id: string, at: string | null): void {
+    this.db
+      .prepare("UPDATE senior_sessions SET disconnected_at = ?, last_seen_at = ? WHERE id = ?")
+      .run(at, now(), id);
+  }
+
+  setSessionRelay(id: string, relay: boolean): void {
+    this.db.prepare("UPDATE senior_sessions SET relay = ? WHERE id = ?").run(relay ? 1 : 0, id);
+  }
+
   touchSession(id: string): void {
     this.db.prepare("UPDATE senior_sessions SET last_seen_at = ? WHERE id = ?").run(now(), id);
   }
@@ -377,6 +434,47 @@ export class Repos {
     const sets = keys.map((k) => `${k} = ?`).join(", ");
     const values = keys.map((k) => (patch[k] ?? null) as string | number | null);
     this.db.prepare(`UPDATE tasks SET ${sets} WHERE id = ?`).run(...values, id);
+  }
+
+  /**
+   * Atomic ownership transfer (stage 4 FR-304): succeeds only if the task still belongs to
+   * `fromSessionId`, so of two concurrent `adopt` calls exactly one wins.
+   */
+  setOwner(taskId: string, toSessionId: string, fromSessionId: string): boolean {
+    const r = this.db
+      .prepare(
+        `UPDATE tasks SET owner_session_id = ?, adopted_from_session_id = ?, adopted_at = ?
+         WHERE id = ? AND owner_session_id = ?`,
+      )
+      .run(toSessionId, fromSessionId, now(), taskId, fromSessionId);
+    return Number(r.changes) === 1;
+  }
+
+  /**
+   * Tasks of a project with their owner's client and disconnect time (FR-301), newest first.
+   * `statuses` empty = every status.
+   */
+  boardForProject(projectId: string, statuses: readonly TaskStatus[] = []): BoardTaskRow[] {
+    const marks = statuses.map(() => "?").join(", ");
+    const byStatus = statuses.length ? ` AND t.status IN (${marks})` : "";
+    return this.db
+      .prepare(
+        `SELECT t.*, s.client AS owner_client, s.disconnected_at AS owner_disconnected_at
+         FROM tasks t JOIN senior_sessions s ON s.id = t.owner_session_id
+         WHERE t.project_id = ?${byStatus}
+         ORDER BY t.created_at DESC, t.id DESC`,
+      )
+      .all(projectId, ...statuses) as unknown as BoardTaskRow[];
+  }
+
+  /** True if this notification was already sent (FR-322); otherwise records it and returns false. */
+  claimNotification(taskId: string, kind: "orphaned" | "question_waiting"): boolean {
+    const r = this.db
+      .prepare(
+        "INSERT INTO notifications (task_id, kind, sent_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+      )
+      .run(taskId, kind, now());
+    return Number(r.changes) === 0;
   }
 
   listTasksByOwner(ownerSessionId: string): TaskRow[] {

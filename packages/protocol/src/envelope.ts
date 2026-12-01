@@ -1,4 +1,4 @@
-import type { QualityStatus, TaskStatus } from "./status.js";
+import type { ClientKind, QualityStatus, TaskStatus } from "./status.js";
 
 export interface UsageSummary {
   cost_usd: number;
@@ -43,6 +43,19 @@ export interface TaskSummaryRow {
   cost_usd: number;
   minutes: number;
   created_at: string;
+}
+
+/**
+ * A task on the project board (stage 4 FR-301): another session's active task, or one of a
+ * disconnected session. `text` is at most 80 characters.
+ */
+export interface TaskBoardRow {
+  task_id: string;
+  client: ClientKind;
+  status: TaskStatus;
+  text: string;
+  owner: "other" | "disconnected";
+  queue_reason?: string;
 }
 
 export interface QualityResult {
