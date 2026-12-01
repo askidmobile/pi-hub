@@ -61,6 +61,8 @@ export interface QualityGateDeps {
   logger: Logger;
   /** Test hook: overrides `quality.timeout_minutes`. */
   timeoutMs?: number | undefined;
+  /** Stage 4 FR-321: checks queue per project (default) or across the whole machine. */
+  buildLock?: "project" | "machine" | undefined;
 }
 
 export function qualityCommands(project: ProjectConfig): [QualityCommand, string][] {
@@ -82,6 +84,11 @@ export class QualityGate {
   private readonly baselines = new Map<string, Promise<Map<string, boolean>>>();
 
   constructor(private readonly deps: QualityGateDeps) {}
+
+  /** One queue per project, or one for every check of the hub (`build_lock: machine`). */
+  private lockKey(projectId: string): string {
+    return this.deps.buildLock === "machine" ? "machine" : projectId;
+  }
 
   private timeoutMs(project: ProjectConfig): number {
     return this.deps.timeoutMs ?? (project.quality?.timeout_minutes ?? 15) * 60_000;
@@ -121,7 +128,7 @@ export class QualityGate {
     );
     const missing = commands.filter(([name]) => !known.has(name));
     if (missing.length) {
-      await this.projectLock.run(input.projectId, async () => {
+      await this.projectLock.run(this.lockKey(input.projectId), async () => {
         const path = await wm.createBaselineWorktree(
           input.repoRoot,
           input.projectId,
@@ -167,7 +174,7 @@ export class QualityGate {
       return { status: "SKIPPED", commands: [], issues: [NO_COMMANDS_ISSUE], logPath: null };
     }
     const base = await this.baseline(input);
-    return this.projectLock.run(input.projectId, async () => {
+    return this.projectLock.run(this.lockKey(input.projectId), async () => {
       mkdirSync(this.deps.logsDir, { recursive: true });
       const logPath = join(this.deps.logsDir, `${input.taskId}.quality.log`);
       const env = allowlistedEnv();

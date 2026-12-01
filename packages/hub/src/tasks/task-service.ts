@@ -23,6 +23,7 @@ import { gitTopLevel } from "../workspaces/repo.js";
 import { boardRows, ownerlessLine, startLine } from "./board.js";
 import { buildEnvelope, costLine, summaryRow } from "./envelope.js";
 import { answerAsMessage, toOpenQuestion } from "./questions.js";
+import { pickNext } from "./scheduler.js";
 import {
   buildUsageReport,
   periodStart,
@@ -130,6 +131,7 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
         logsDir: deps.paths.logsDir,
         logger: deps.logger,
         timeoutMs: deps.timing?.qualityTimeoutMs,
+        buildLock: deps.config.limits.build_lock,
       });
   }
 
@@ -489,10 +491,41 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
    */
   pump(): void {
     if (this.closed) return;
-    const limit = this.deps.config.limits.max_workers_hub;
-    for (const t of this.deps.repos.listTasksByStatus(["queued"])) {
-      if (this.runningCount >= limit) return;
-      this.launch(t.id);
+    const { limits } = this.deps.config;
+    const caps = {
+      hub: limits.max_workers_hub,
+      project: limits.max_workers_project,
+      session: limits.max_workers_session,
+    };
+    let queued = this.deps.repos.listTasksByStatus(["queued"]).filter((t) => !this.runs.has(t.id));
+    for (;;) {
+      const decision = pickNext(queued, this.liveRuns(), caps);
+      if (!decision.start) {
+        this.setQueueReasons(queued, decision.reasons);
+        return;
+      }
+      const next = decision.start;
+      this.launch(next.id);
+      queued = queued.filter((t) => t.id !== next.id);
+      if (!this.runs.has(next.id)) continue; // could not start (status changed): try the rest
+    }
+  }
+
+  /** Live workers holding a slot, with their session and project (FR-307). */
+  private liveRuns(): { owner_session_id: string; project_id: string }[] {
+    const out: { owner_session_id: string; project_id: string }[] = [];
+    for (const [id, r] of this.runs) {
+      if (r.waiting) continue;
+      const t = this.deps.repos.getTask(id);
+      if (t) out.push({ owner_session_id: t.owner_session_id, project_id: t.project_id });
+    }
+    return out;
+  }
+
+  private setQueueReasons(queued: readonly TaskRow[], reasons: Map<string, string>): void {
+    for (const t of queued) {
+      const why = reasons.get(t.id) ?? null;
+      if (t.queue_reason !== why) this.deps.repos.updateTask(t.id, { queue_reason: why });
     }
   }
 
@@ -501,7 +534,10 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
     const mode: RunMode = this.pending.get(taskId) ?? { kind: "fresh" };
     this.pending.delete(taskId);
     const first = mode.kind === "fresh" && mode.clarify ? "planning" : "running";
-    if (!this.transition(taskId, first, { started_at: new Date().toISOString() })) return;
+    if (
+      !this.transition(taskId, first, { started_at: new Date().toISOString(), queue_reason: null })
+    )
+      return;
     const task = this.deps.repos.getTask(taskId) as TaskRow;
     const run = new WorkerRun(
       {
@@ -517,13 +553,6 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
       this.runs.delete(taskId);
       this.pump();
     });
-  }
-
-  /** Workers holding a slot: live runs that are not waiting for an answer. */
-  get runningCount(): number {
-    let n = 0;
-    for (const r of this.runs.values()) if (!r.waiting) n++;
-    return n;
   }
 
   // --- lifecycle ---

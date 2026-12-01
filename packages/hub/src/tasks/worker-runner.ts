@@ -1,4 +1,4 @@
-import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
 import type { TaskStatus } from "@pi-hub/protocol";
 import type { Logger } from "pino";
@@ -26,6 +26,7 @@ import {
   type TaskRow,
 } from "../storage/repos.js";
 import type { WorkspaceManager } from "../workspaces/workspace-manager.js";
+import { BOARD_ACTIVE } from "./board.js";
 import {
   detectTestTampering,
   ensureSummary,
@@ -34,6 +35,7 @@ import {
   qualityFixMessage,
   tamperingWarning,
 } from "./finalize.js";
+import { overlapWarnings } from "./overlap.js";
 import { escalationMessage, planPhaseMessage, writeWorkerPrompt } from "./prompt.js";
 import {
   answerAsMessage,
@@ -334,6 +336,47 @@ export class WorkerRun {
    * Prompts the worker and handles its questions until it finishes without one (plan without
    * `ask`, text question FR-120). False when the run is over (failed, cancelled, interrupted).
    */
+  /**
+   * Files this task shares with other active or unmerged tasks of the project (stage 4
+   * FR-320). Best effort: an error here never fails the task.
+   */
+  private async overlaps(
+    task: TaskRow,
+    repoRoot: string,
+    worktree: string,
+    baseCommit: string,
+    ignore: readonly string[] | undefined,
+  ): Promise<string[]> {
+    const { repos, wm } = this.deps;
+    try {
+      const mine = await wm.changedFiles(worktree, baseCommit);
+      if (!mine.length) return [];
+      const others: { id: string; files: string[] }[] = [];
+      for (const t of repos.boardForProject(task.project_id)) {
+        if (t.id === task.id || !t.base_commit) continue;
+        const live = BOARD_ACTIVE.has(t.status);
+        if (!live && t.status !== "done") continue;
+        if (t.status === "done" && t.branch && t.base_branch) {
+          if (await wm.isMergedInto(repoRoot, t.branch, t.base_branch, t.base_commit)) continue;
+        }
+        const files =
+          t.worktree_path && existsSync(t.worktree_path)
+            ? await wm.touchedFiles(t.worktree_path, t.base_commit)
+            : t.branch
+              ? await wm.branchFiles(repoRoot, t.branch, t.base_commit)
+              : [];
+        if (files.length) others.push({ id: t.id, files });
+      }
+      return overlapWarnings(mine, others, ignore ?? []);
+    } catch (e) {
+      this.deps.logger.warn(
+        { task_id: task.id, err: (e as Error).message },
+        "overlap check failed",
+      );
+      return [];
+    }
+  }
+
   private async converse(client: PiRpcClient, first: string): Promise<boolean> {
     const { deps, task } = this;
     let message = first;
@@ -613,6 +656,15 @@ export class WorkerRun {
         ),
       );
       if (tampered) warnings.push(tampered);
+      warnings.push(
+        ...(await this.overlaps(
+          task,
+          project.repo_root,
+          ws.path,
+          baseCommit,
+          projectCfg.overlap_ignore,
+        )),
+      );
 
       const current = deps.repos.getTask(task.id);
       const all = [...new Set([...parseJsonList(current?.warnings_json), ...warnings])];

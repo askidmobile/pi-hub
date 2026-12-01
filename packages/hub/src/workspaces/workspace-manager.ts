@@ -237,6 +237,12 @@ export class WorkspaceManager {
     return out ? out.split("\n") : [];
   }
 
+  /** Files a branch changed relative to its base commit, read in the main clone (stage 4 FR-320). */
+  async branchFiles(repoRoot: string, branch: string, baseCommit: string): Promise<string[]> {
+    const out = await git(repoRoot, ["diff", "--name-only", `${baseCommit}...${branch}`]);
+    return out ? out.split("\n") : [];
+  }
+
   /** Committed and uncommitted changes relative to the base (plan-phase check, FR-125). */
   async touchedFiles(path: string, baseCommit: string): Promise<string[]> {
     const committed = await this.changedFiles(path, baseCommit);
