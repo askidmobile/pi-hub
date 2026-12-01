@@ -35,6 +35,17 @@ export interface HelloAck {
   token: string;
   /** true: the same session came back (its tasks and questions are kept). */
   resumed: boolean;
+  /**
+   * Random id of this hub process. A shim that reconnects to another instance (the hub
+   * restarted) knows its requests in flight will never be answered (stage 4 plan PD-403).
+   */
+  hub_instance: string;
+  /**
+   * Same hub instance only: ids of this session's requests the hub has received and not yet
+   * delivered an answer for (being processed, or answered while the shim was away). A shim
+   * resends its unanswered requests that are not here: they died in the old socket.
+   */
+  seen_ids?: (string | number)[];
 }
 
 export interface HelloReject {

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -22,11 +23,11 @@ import { createSessionServer } from "./facade/mcp-facade.js";
 import { createLogger } from "./log.js";
 import { HookResolver } from "./sessions/hook-resolver.js";
 import { HookService } from "./sessions/hook-service.js";
+import { SessionHost } from "./sessions/session-host.js";
 import { SessionRegistry } from "./sessions/session-registry.js";
 import { migrate, openDatabase } from "./storage/db.js";
 import { Repos } from "./storage/repos.js";
 import { pidAlive, TaskService } from "./tasks/task-service.js";
-import { socketTransport } from "./transport/socket-transport.js";
 import { listenUnix } from "./transport/unix-server.js";
 import { GitLock } from "./workspaces/git.js";
 import { WorkspaceManager } from "./workspaces/workspace-manager.js";
@@ -47,6 +48,8 @@ export interface DaemonHandle {
   config: HubConfig;
   service: TaskService;
   logger: Logger;
+  /** Live sessions by id (stage 4 FR-311): a host outlives one shim connection. */
+  hosts: ReadonlyMap<string, SessionHost>;
   close(): Promise<void>;
 }
 
@@ -133,40 +136,81 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
     });
     const sessions = new SessionRegistry(repos, config);
     service.recover();
-    const connected = new Set<string>();
+    const hubInstance = randomBytes(8).toString("hex");
+    const graceMs = config.limits.disconnect_grace_seconds * 1000;
+    const hosts = new Map<string, SessionHost>();
+    const gone = (id: string) => {
+      repos.markDisconnected(id, new Date().toISOString());
+      logger.info({ senior_session_id: id }, "senior session gone: shim did not come back");
+    };
+    // After a restart, shims of sessions that were connected may still come back (FR-311).
+    const startupGrace = new Map<string, NodeJS.Timeout>();
+    for (const s of repos.sessionsNotDisconnected()) {
+      const t = setTimeout(() => {
+        startupGrace.delete(s.id);
+        if (!hosts.has(s.id)) gone(s.id);
+      }, graceMs);
+      t.unref();
+      startupGrace.set(s.id, t);
+    }
     const hooks = new HookService(
       repos,
-      new HookResolver(repos, (id) => connected.has(id)),
+      new HookResolver(repos, (id) => hosts.get(id)?.attached ?? false),
       join(paths.logsDir, "hooks.log"),
     );
 
     server = await listenUnix(
       paths.socket,
       async (hello) => {
-        const { session } = await sessions.connect(hello);
+        const { session, token, resumed } = await sessions.connect(hello);
         logger.info(
           {
             senior_session_id: session.id,
             client: hello.client,
             parent_pid: hello.parent_pid,
             shim_pid: hello.pid,
+            resumed,
           },
-          "senior session connected",
+          resumed ? "senior session reconnected" : "senior session connected",
         );
         return {
           ok: true,
-          ack: { senior_session_id: session.id, mode: session.mode },
-          onReady: (socket) => {
-            connected.add(session.id);
-            const mcp = createSessionServer(
-              { service, sessions, config, logger },
-              session.id,
-              hello.client,
-            );
-            void mcp.connect(socketTransport(socket));
+          ack: {
+            senior_session_id: session.id,
+            mode: session.mode,
+            token,
+            resumed,
+            hub_instance: hubInstance,
+            seen_ids: hosts.get(session.id)?.transport.seenIds() ?? [],
+          },
+          onReady: (socket: net.Socket) => {
+            clearTimeout(startupGrace.get(session.id));
+            startupGrace.delete(session.id);
+            if (session.disconnected_at) repos.markDisconnected(session.id, null);
+            let host = hosts.get(session.id);
+            if (!host) {
+              host = new SessionHost(
+                session.id,
+                createSessionServer(
+                  { service, sessions, config, logger },
+                  session.id,
+                  hello.client,
+                ),
+                {
+                  graceMs,
+                  onGone: gone,
+                  onBack: (id) => {
+                    repos.markDisconnected(id, null);
+                    logger.info({ senior_session_id: id }, "senior session back after grace");
+                  },
+                },
+              );
+              hosts.set(session.id, host);
+              void host.start();
+            }
+            host.attach(socket);
             socket.on("close", () => {
-              connected.delete(session.id);
-              logger.info({ senior_session_id: session.id }, "senior session disconnected");
+              logger.info({ senior_session_id: session.id }, "senior session socket closed");
             });
           },
         };
@@ -181,6 +225,10 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
       closing ??= (async () => {
         logger.info("pi-hub stopping");
         await service.shutdown();
+        for (const t of startupGrace.values()) clearTimeout(t);
+        // Closing the hosts destroys the shim sockets, so server.close() does not wait for
+        // live clients (TD-202); the sessions stay in the database for their shims to resume.
+        await Promise.all([...hosts.values()].map((h) => h.close()));
         await new Promise<void>((r) => server?.close(() => r()) ?? r());
         if (existsSync(paths.socket)) unlinkSync(paths.socket);
         db.close();
@@ -189,7 +237,7 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
       })();
       return closing;
     };
-    return { paths, config, service, logger, close };
+    return { paths, config, service, logger, hosts, close };
   } catch (e) {
     server?.close();
     releaseLock();

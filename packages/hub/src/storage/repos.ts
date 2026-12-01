@@ -376,6 +376,13 @@ export class Repos {
       .run(at, now(), id);
   }
 
+  /** Sessions not marked disconnected: after a hub restart their shims may still come back. */
+  sessionsNotDisconnected(): SeniorSessionRow[] {
+    return this.db
+      .prepare("SELECT * FROM senior_sessions WHERE disconnected_at IS NULL")
+      .all() as unknown as SeniorSessionRow[];
+  }
+
   setSessionRelay(id: string, relay: boolean): void {
     this.db.prepare("UPDATE senior_sessions SET relay = ? WHERE id = ?").run(relay ? 1 : 0, id);
   }
