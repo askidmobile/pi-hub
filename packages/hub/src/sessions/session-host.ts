@@ -1,5 +1,7 @@
 import type net from "node:net";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { HOOK_STATE_METHOD, HookShownSchema, type HookState } from "@pi-hub/protocol";
 import { SwappableTransport } from "../transport/swappable-transport.js";
 
 /**
@@ -24,8 +26,34 @@ export class SessionHost {
       graceMs: number;
       onGone: (sessionId: string) => void;
       onBack: (sessionId: string) => void;
+      /** Stage 4 FR-309: the hook state of this session, and the shim's `hook_shown`. */
+      hookState?: (sessionId: string) => HookState;
+      onHookShown?: (sessionId: string, questionIds: string[]) => void;
     },
-  ) {}
+  ) {
+    this.transport.onControl = (msg) => {
+      const shown = HookShownSchema.safeParse(msg);
+      if (!shown.success) return;
+      this.opts.onHookShown?.(this.sessionId, shown.data.question_ids);
+      this.pushHookState(true);
+    };
+  }
+
+  private lastHookState = "";
+
+  /**
+   * Sends the hook state to the shim when it changed (or always with `force`, e.g. after a
+   * reconnect). A notification inside the MCP stream; the shim keeps it, never forwards it.
+   */
+  pushHookState(force = false): void {
+    if (!this.opts.hookState || this.closed) return;
+    const state = this.opts.hookState(this.sessionId);
+    const key = JSON.stringify(state);
+    if (!force && key === this.lastHookState) return;
+    this.lastHookState = key;
+    const msg = { jsonrpc: "2.0", method: HOOK_STATE_METHOD, params: state };
+    void this.transport.send(msg as unknown as JSONRPCMessage);
+  }
 
   async start(): Promise<void> {
     await this.server.connect(this.transport);
@@ -52,6 +80,7 @@ export class SessionHost {
       this.opts.onBack(this.sessionId);
     }
     this.transport.attach(socket);
+    this.pushHookState(true);
     socket.once("close", () => {
       if (this.transport.attached || this.closed) return; // a newer socket replaced this one
       this.startGrace();

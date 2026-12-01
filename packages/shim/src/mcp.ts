@@ -10,10 +10,12 @@
 import { spawn } from "node:child_process";
 import net from "node:net";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { type ClientKind, PROTOCOL_VERSION } from "@pi-hub/protocol";
-import { socketPath } from "./paths.js";
+import { type ClientKind, HOOK_STATE_METHOD, PROTOCOL_VERSION } from "@pi-hub/protocol";
+import { type HookState, LocalHookSocket } from "./local-socket.js";
+import { hubHome, socketPath } from "./paths.js";
 import { type Ack, ShimSession } from "./session.js";
 
 const CONNECT_BUDGET_MS = 3_000;
@@ -169,7 +171,14 @@ async function main(): Promise<void> {
     socket.destroy();
     return serveStub(hs.message);
   }
-  const session = new ShimSession(
+  // The Stop hook of this session asks here (stage 4 FR-309): the agent is our parent.
+  const hookSocket = new LocalHookSocket(
+    join(hubHome(), "run", `${process.ppid}.sock`),
+    join(hubHome(), "logs", "hooks.log"),
+    (ids) => session.sendControl({ type: "hook_shown", question_ids: ids }),
+  );
+  await hookSocket.listen();
+  const session: ShimSession = new ShimSession(
     async (token) => {
       const s = await connectWithAutostart(path);
       if (!s) return { ok: false, message: "хаб не запущен" };
@@ -178,13 +187,32 @@ async function main(): Promise<void> {
       return r.ok ? { ok: true, socket: s, ack: r.ack, rest: r.rest } : r;
     },
     (line) => process.stdout.write(line),
-    { onExit: () => process.exit(0) },
+    {
+      onHubControl: (msg) => {
+        if (msg.method === HOOK_STATE_METHOD && isHookState(msg.params))
+          hookSocket.setState(msg.params);
+      },
+      onExit: () => {
+        hookSocket.close();
+        process.exit(0);
+      },
+    },
   );
   session.start(socket, hs.ack, hs.rest);
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk: string) => session.fromClient(chunk));
   process.stdin.on("end", () => session.end());
   process.stdin.resume();
+}
+
+function isHookState(v: unknown): v is HookState {
+  const s = v as HookState | null;
+  return (
+    !!s &&
+    typeof s.block === "boolean" &&
+    Array.isArray(s.question_ids) &&
+    (s.reason === undefined || typeof s.reason === "string")
+  );
 }
 
 void main();

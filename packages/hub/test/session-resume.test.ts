@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,26 @@ const until = async (cond: () => boolean, ms = 5000) => {
   while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
   return cond();
 };
+
+/** Runs `pi-hub-shim hook stop` as a client would; this test process is the «agent». */
+function runHook(
+  home: string,
+  input: Record<string, unknown>,
+): Promise<{ code: number | null; stdout: string; ms: number }> {
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [SHIM, "hook", "stop"], {
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", PI_HUB_HOME: home },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    let stdout = "";
+    child.stdout.on("data", (b: Buffer) => {
+      stdout += b.toString("utf8");
+    });
+    child.on("close", (code) => resolve({ code, stdout, ms: Date.now() - started }));
+    child.stdin.end(JSON.stringify(input));
+  });
+}
 
 describe("session survives a dropped socket and a hub restart (stage 4 FR-311)", () => {
   let dir: ReturnType<typeof tempDir>;
@@ -160,6 +180,9 @@ describe("session survives a dropped socket and a hub restart (stage 4 FR-311)",
     expect(text).toContain(task_id);
     expect(text).toMatch(/question|вопрос/i);
     expect(sessionRow(sessionId as string).disconnected_at).toBe(null);
+    // the hook of the same session blocks with the question the hook has not shown yet
+    await new Promise((r) => setTimeout(r, 200));
+    expect(JSON.parse((await runHook(home, { cwd: repo })).stdout).reason).toContain(task_id);
   });
 
   it("the next window sees the closed window's task on the board and in the footer, and adopts it (FR-301, FR-304, FR-305)", async () => {
@@ -186,6 +209,79 @@ describe("session survives a dropped socket and a hub restart (stage 4 FR-311)",
     const mine = parse(await b.callTool({ name: "status", arguments: {} }));
     expect(mine.tasks.map((t: { task_id: string }) => t.task_id)).toEqual([task_id]);
     expect(mine.project).toBeUndefined();
+  });
+
+  it("the hook asks its own shim (stage 4 FR-309): once, not while the client continues, logged as local", async () => {
+    const c = await senior();
+    const { task_id } = parse(
+      await c.callTool({
+        name: "start",
+        arguments: { task: "x", repo, base_branch: "main", model: "fake/ask" },
+      }),
+    );
+    expect(
+      parse(await c.callTool({ name: "wait", arguments: { task_id, timeout: 3 } })),
+    ).toMatchObject({
+      status: "needs_input",
+    });
+    const sock = join(home, "run", `${process.pid}.sock`);
+    expect(await until(() => existsSync(sock))).toBe(true);
+    expect((await runHook(home, { cwd: repo, stop_hook_active: true })).stdout).toBe("");
+    const blocked = JSON.parse((await runHook(home, { cwd: repo })).stdout);
+    expect(blocked).toMatchObject({ decision: "block" });
+    expect(blocked.reason).toContain(task_id);
+    expect((await runHook(home, { cwd: repo })).stdout).toBe("");
+    const log = readFileSync(join(home, "logs", "hooks.log"), "utf8");
+    expect(log).toContain('"via":"local"');
+    expect(log).toContain('"via":"shim"'); // the hub recorded what the shim showed
+    // a hub restart does not bring the shown question back
+    await hub.close();
+    hub = await startDaemon({ PI_HUB_HOME: home });
+    expect(await until(() => [...hub.hosts.values()].some((h) => h.attached))).toBe(true);
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await runHook(home, { cwd: repo })).stdout).toBe("");
+  });
+
+  it("after adopt the question blocks the new owner's hook (FR-304, FR-309)", async () => {
+    const a = await senior();
+    const { task_id } = parse(
+      await a.callTool({
+        name: "start",
+        arguments: { task: "x", repo, base_branch: "main", model: "fake/ask" },
+      }),
+    );
+    expect(
+      parse(await a.callTool({ name: "wait", arguments: { task_id, timeout: 3 } })),
+    ).toMatchObject({
+      status: "needs_input",
+    });
+    const [aId] = [...hub.hosts.keys()];
+    await a.close();
+    clients.splice(0);
+    expect(await until(() => sessionRow(aId as string).disconnected_at !== null, 4000)).toBe(true);
+    const b = await senior();
+    expect((await runHook(home, { cwd: repo })).stdout).toBe(""); // not b's question yet
+    parse(await b.callTool({ name: "adopt", arguments: { task_id } }));
+    await new Promise((r) => setTimeout(r, 200));
+    const blocked = JSON.parse((await runHook(home, { cwd: repo })).stdout);
+    expect(blocked.reason).toContain(task_id);
+  });
+
+  it("a stale shim socket: the hook falls back to the hub", async () => {
+    const c = await senior();
+    const { task_id } = parse(
+      await c.callTool({
+        name: "start",
+        arguments: { task: "x", repo, base_branch: "main", model: "fake/ask" },
+      }),
+    );
+    await c.callTool({ name: "wait", arguments: { task_id, timeout: 3 } });
+    const sock = join(home, "run", `${process.pid}.sock`);
+    expect(await until(() => existsSync(sock))).toBe(true);
+    rmSync(sock);
+    writeFileSync(sock, "not a socket");
+    const blocked = await runHook(home, { cwd: repo });
+    expect(JSON.parse(blocked.stdout).reason).toContain(task_id);
   });
 
   it("a shim that does not come back: the session is disconnected after the grace period", async () => {

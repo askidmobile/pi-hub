@@ -507,6 +507,8 @@ describe("worker questions over shim (stage 2)", () => {
     times.sort((a, b) => a - b);
     // p95 of the whole process, Node start included
     expect(times[18]).toBeLessThanOrEqual(100);
+    // stage 4 FR-309: measured on the path through the session's own shim
+    expect(readFileSync(join(home, "logs", "hooks.log"), "utf8")).toContain('"via":"local"');
 
     // the daemon waits for open connections on close: disconnect the senior first
     await client.close();

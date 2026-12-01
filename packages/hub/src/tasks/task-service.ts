@@ -326,7 +326,10 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
         "режим архитектора выключен: включите его командой /architect on",
       );
     }
-    return this.ownership.adopt(sessionId, taskId);
+    const r = this.ownership.adopt(sessionId, taskId);
+    // the task's questions now go to another session: hook states change (FR-309)
+    this.emit("changed", taskId, r.status);
+    return r;
   }
 
   /** Orphans and long-waiting questions (FR-306, FR-322). */

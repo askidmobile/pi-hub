@@ -35,6 +35,8 @@ export interface FacadeDeps {
   sessions: SessionRegistry;
   config: HubConfig;
   logger: Logger;
+  /** Mode or ownership of the session changed: its hook state may change (stage 4 FR-309). */
+  onSessionChanged?: () => void;
 }
 
 export const HUB_NAME = "pi-hub";
@@ -142,6 +144,7 @@ export function createSessionServer(
     { description: TOOL_DESCRIPTIONS.architect_mode, inputSchema: ArchitectModeInput.shape },
     async ({ mode: m }) => {
       deps.sessions.setMode(sessionId, m);
+      deps.onSessionChanged?.();
       applyMode(m);
       const running = deps.service
         .status(sessionId)

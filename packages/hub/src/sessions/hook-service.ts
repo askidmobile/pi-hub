@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { HookQuery } from "@pi-hub/protocol";
+import type { HookQuery, HookState } from "@pi-hub/protocol";
 import { parseJsonList, type QuestionRow, type Repos } from "../storage/repos.js";
 import type { HookResolver } from "./hook-resolver.js";
 
@@ -62,6 +62,29 @@ export class HookService {
     for (const x of open) this.repos.markHookDelivered(x.id);
     log("block", { questions: open.map((x) => x.id), via: res.via });
     return { block: true, reason: hookReason(open) };
+  }
+
+  /**
+   * What the hook of this session should answer now (stage 4 FR-309, plan PD-401): the hub
+   * sends it to the session's shim, which answers the hook locally within 100 ms. Same rule
+   * as `decide`: delegation on and open questions the hook has not shown yet.
+   */
+  stateFor(sessionId: string): HookState {
+    const session = this.repos.getSession(sessionId);
+    if (session?.mode !== "on") return { block: false, question_ids: [] };
+    const open = this.repos.openQuestionsForSession(sessionId).filter((x) => !x.hook_delivered_at);
+    if (!open.length) return { block: false, question_ids: [] };
+    return { block: true, reason: hookReason(open), question_ids: open.map((x) => x.id) };
+  }
+
+  /** The shim's hook showed these questions (`hook_shown`): never block on them again. */
+  markShown(sessionId: string, questionIds: readonly string[]): void {
+    const mine = new Set(this.repos.openQuestionsForSession(sessionId).map((x) => x.id));
+    const shown = questionIds.filter((id) => mine.has(id));
+    for (const id of shown) this.repos.markHookDelivered(id);
+    if (shown.length) {
+      this.log({ senior_session_id: sessionId, decision: "block", via: "shim", questions: shown });
+    }
   }
 
   private log(record: Record<string, unknown>): void {

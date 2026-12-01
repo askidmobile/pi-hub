@@ -160,6 +160,13 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
       join(paths.logsDir, "hooks.log"),
     );
 
+    // Any task change (a question asked or answered, a task adopted) may change some session's
+    // hook state; recomputing it for the few live sessions is cheap (FR-309).
+    const refreshHooks = () => {
+      for (const h of hosts.values()) if (h.attached) h.pushHookState();
+    };
+    service.on("changed", () => refreshHooks());
+
     server = await listenUnix(
       paths.socket,
       async (hello) => {
@@ -193,7 +200,7 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
               host = new SessionHost(
                 session.id,
                 createSessionServer(
-                  { service, sessions, config, logger },
+                  { service, sessions, config, logger, onSessionChanged: refreshHooks },
                   session.id,
                   hello.client,
                 ),
@@ -204,6 +211,8 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
                     repos.markDisconnected(id, null);
                     logger.info({ senior_session_id: id }, "senior session back after grace");
                   },
+                  hookState: (id) => hooks.stateFor(id),
+                  onHookShown: (id, ids) => hooks.markShown(id, ids),
                 },
               );
               hosts.set(session.id, host);
@@ -217,7 +226,11 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
         };
       },
       logger,
-      (query) => hooks.decide(query),
+      async (query) => {
+        const d = await hooks.decide(query);
+        refreshHooks(); // the fallback path marked questions shown
+        return d;
+      },
     );
     logger.info("pi-hub listening");
 

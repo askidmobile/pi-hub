@@ -75,6 +75,11 @@ export class ShimSession {
     }
   }
 
+  /** A control line for the hub, outside JSON-RPC (`hook_shown`); dropped while away. */
+  sendControl(msg: Record<string, unknown>): void {
+    if (this.socket && !this.socket.destroyed) this.socket.write(`${JSON.stringify(msg)}\n`);
+  }
+
   /** The client closed stdin: the session is over. */
   end(): void {
     this.ended = true;
