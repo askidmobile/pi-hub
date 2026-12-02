@@ -20,7 +20,7 @@ import {
 } from "@pi-hub/protocol";
 import { connectWithAutostart } from "./hub-socket.js";
 import { type HookState, LocalHookSocket } from "./local-socket.js";
-import { hubHome, socketPath } from "./paths.js";
+import { hubHome, projectDir, socketPath } from "./paths.js";
 import {
   projectGit,
   readShimConfig,
@@ -187,7 +187,7 @@ async function serveStub(text: string): Promise<void> {
 
 async function main(): Promise<void> {
   const client = (argValue("--client") ?? "mcp") as ClientKind;
-  const cwd = process.env.PI_HUB_PROJECT_DIR || process.cwd();
+  const cwd = projectDir(process.env.PI_HUB_PROJECT_DIR, process.cwd());
   process.stdin.pause();
   const remote = readShimConfig();
   const connect = remote ? connectRemote(remote, client, cwd) : connectLocal(client, cwd);
