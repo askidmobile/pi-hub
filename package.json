@@ -16,6 +16,7 @@
     "check:attribution": "bash scripts/check-attribution.sh",
     "e2e": "node scripts/e2e.ts",
     "bench": "node scripts/bench.ts",
+    "probe:client": "node scripts/probe-client.ts",
     "link:bins": "node scripts/link-bins.mjs"
   },
   "devDependencies": {

@@ -25,6 +25,8 @@
 | T-017 | 2026-11-27 | Реализация этапа 3: роутинг, эскалация, Codex, usage_report | [`2026-11-27-stage-3-routing-codex.md`](docs/plans/2026-11-27-stage-3-routing-codex.md) | ✅ Done (ретроспектива в плане) |
 | T-022 | 2026-11-28 | Спека этапа 4: многосессионность и удалёнка | [`2026-11-28-stage-4-multisession-remote.md`](docs/specs/2026-11-28-stage-4-multisession-remote.md) | ✅ Done |
 | T-023 | 2026-11-28 | Реализация этапа 4: многосессионность и удалёнка | [`2026-11-28-stage-4-multisession-remote.md`](docs/plans/2026-11-28-stage-4-multisession-remote.md) | 🔄 Фаза 7 из 7: ждут ручные проверки автора |
+| T-024 | 2026-12-02 | Спека мини-этапа 4а: клиенты Antigravity и ZCode | [`2026-12-02-clients-antigravity-zcode.md`](docs/specs/2026-12-02-clients-antigravity-zcode.md) | ✅ Done |
+| T-025 | 2026-12-02 | Реализация мини-этапа 4а: клиенты Antigravity и ZCode | [`2026-12-02-clients-antigravity-zcode.md`](docs/plans/2026-12-02-clients-antigravity-zcode.md) | 🔄 Фаза 0 из 5 выполнена |
 
 ## 📦 Backlog
 

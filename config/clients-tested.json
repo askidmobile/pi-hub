@@ -1,0 +1,95 @@
+[
+  {
+    "client": "zcode",
+    "surface": "cli",
+    "version": "zcode-app-cli 3.18.2-47",
+    "date": "2026-12-02",
+    "checks": {
+      "1 hook fires": "SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+      "1 stop input keys": "cwd, hookEventName, mode, responsePreview, responseText, sessionId, stopHookActive, timestamp, toolCallCount, traceId, turnId, hook_event_name, permission_mode, session_id, transcript_path, transcriptPath, last_assistant_message, stop_hook_active",
+      "1 stop continues turn": "yes",
+      "1 hook ms (max)": 42,
+      "2 server chain": "zcode-cli",
+      "2 hook chain": "zcode-cli",
+      "2 hook reaches shim parent": "yes",
+      "3 server cwd": "project",
+      "3 server env keys": "CLAUDE_PLUGIN_DATA, CLAUDE_PLUGIN_ROOT, CLAUDE_PROJECT_DIR, HOME, PATH, PWD, SHELL, ZCODE_APP_CLI_ENTRY, ZCODE_APP_CLI_EXECUTABLE, ZCODE_APP_CLI_VERSION, ZCODE_APP_VERSION, ZCODE_BASE_URL, ZCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE, ZCODE_BUILTIN_PROVIDER_CONFIG_FILE, ZCODE_DATA_BASE_DIR, ZCODE_MODEL_RETRY_MAX_RETRIES, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, ZCODE_PLUGIN_DATA, ZCODE_PLUGIN_ID, ZCODE_PLUGIN_ROOT, ZCODE_PROJECT_DIR, ZCODE_RUNTIME_ENV",
+      "3 server processes": 2,
+      "4 list_changed honoured": "yes",
+      "5 sleep survived": "yes (200 s)",
+      "6 tools called": "probe_env, probe_unlock, probe_secret, probe_sleep",
+      "6 PreToolUse tool names": "mcp__plugin_pi-hub-probe_probe__probe_env, mcp__plugin_pi-hub-probe_probe__probe_unlock, mcp__plugin_pi-hub-probe_probe__probe_secret, mcp__plugin_pi-hub-probe_probe__probe_sleep",
+      "3 node on PATH": "true"
+    }
+  },
+  {
+    "client": "antigravity",
+    "surface": "cli",
+    "version": "1.5.22",
+    "date": "2026-12-02",
+    "checks": {
+      "1 hook fires": "SessionStart, PreInvocation, PreToolUse, PostToolUse, PostInvocation, Stop",
+      "1 stop input keys": "artifactDirectoryPath, continuationActive, conversationId, cwd, error, executionNum, fullyIdle, hookEventName, lastUserInput, modelName, rootConversationId, terminationReason, transcriptPath, workspacePaths",
+      "1 stop continues turn": "yes",
+      "1 hook ms (max)": 17,
+      "2 server chain": "agy",
+      "2 hook chain": "agy",
+      "2 hook reaches shim parent": "yes",
+      "3 server cwd": "plugin dir",
+      "3 server env keys": "HOME, PATH, PLUGIN_DATA, PLUGIN_ROOT, PWD, SHELL",
+      "3 node on PATH": "true",
+      "3 server processes": 1,
+      "4 list_changed honoured": "yes",
+      "5 sleep survived": "yes (200 s)",
+      "6 tools called": "probe_env, probe_unlock, probe_secret, probe_sleep",
+      "6 PreToolUse tool names": "read_file, call_mcp_tool"
+    }
+  },
+  {
+    "client": "zcode",
+    "surface": "app",
+    "version": "zcode-app-cli 3.18.2-47",
+    "date": "2026-12-02",
+    "checks": {
+      "1 hook fires": "SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop",
+      "1 stop input keys": "cwd, hookEventName, mode, responsePreview, responseText, sessionId, stopHookActive, timestamp, toolCallCount, traceId, turnId, hook_event_name, permission_mode, session_id, transcript_path, transcriptPath, last_assistant_message, stop_hook_active",
+      "1 stop continues turn": "yes",
+      "1 hook ms (max)": 25,
+      "2 server chain": "zcode-cli < zcode-host-local-1 < ZCode",
+      "2 hook chain": "zcode-cli < zcode-host-local-1 < ZCode",
+      "2 hook reaches shim parent": "yes",
+      "3 server cwd": "project",
+      "3 server env keys": "CLAUDE_PLUGIN_DATA, CLAUDE_PLUGIN_ROOT, CLAUDE_PROJECT_DIR, HOME, PATH, SHELL, ZCODE_APP_VERSION, ZCODE_BASE_URL, ZCODE_BFS_BINARY, ZCODE_BUILD_COMMIT_ID, ZCODE_BUILTIN_PROVIDER_CONFIG_FILE, ZCODE_CLIENT_LANGUAGE, ZCODE_CUA_BUNDLED_HELPER_APP_PATH, ZCODE_CUA_LAUNCHER_PID, ZCODE_DESKTOP_CONTEXT_PROMPT_ENABLED, ZCODE_ENV, ZCODE_GEN_UI_OUTPUT_ROOT, ZCODE_NODE_FALLBACK_EXEC_PATH, ZCODE_NODE_FALLBACK_NPM_ROOT, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, ZCODE_PLUGIN_DATA, ZCODE_PLUGIN_ID, ZCODE_PLUGIN_ROOT, ZCODE_PREINSTALLED_TOOLS_AVAILABLE, ZCODE_PROCESS_LABEL, ZCODE_PROJECT_DIR, ZCODE_RG_BINARY, ZCODE_RUNTIME_ENV, ZCODE_UGREP_BINARY",
+      "3 node on PATH": "true",
+      "3 server processes": 8,
+      "4 list_changed honoured": "yes",
+      "5 sleep survived": "yes (200 s, sleep_end in log)",
+      "6 tools called": "probe_env, probe_unlock, probe_secret, probe_sleep",
+      "6 PreToolUse tool names": "ToolSearch, mcp__plugin_pi-hub-probe_probe__probe_env, mcp__plugin_pi-hub-probe_probe__probe_unlock, mcp__plugin_pi-hub-probe_probe__probe_secret, mcp__plugin_pi-hub-probe_probe__probe_sleep"
+    }
+  },
+  {
+    "client": "antigravity",
+    "surface": "app",
+    "version": "1.5.22",
+    "date": "2026-12-02",
+    "checks": {
+      "1 hook fires": "SessionStart, PreInvocation, PreToolUse, PostToolUse, PostInvocation, Stop",
+      "1 stop input keys": "artifactDirectoryPath, continuationActive, conversationId, cwd, error, executionNum, fullyIdle, hookEventName, lastUserInput, modelName, terminationReason, transcriptPath, workspacePaths",
+      "1 stop continues turn": "yes",
+      "1 hook ms (max)": 29,
+      "2 server chain": "Antigravity.app:language_server",
+      "2 hook chain": "Antigravity.app:language_server",
+      "2 hook reaches shim parent": "yes",
+      "3 server cwd": "plugin dir",
+      "3 server env keys": "HOME, PATH, PLUGIN_DATA, PLUGIN_ROOT, SHELL",
+      "3 node on PATH": "true",
+      "3 server processes": 4,
+      "4 list_changed honoured": "yes",
+      "5 sleep survived": "yes (200 s, sleep_end in log)",
+      "6 tools called": "probe_env, probe_unlock, probe_env, probe_unlock, probe_secret, probe_sleep, probe_secret, probe_sleep, probe_env, probe_unlock, probe_secret, probe_sleep",
+      "6 PreToolUse tool names": "run_command, exit_plan_mode, call_mcp_tool, read_file",
+      "note": "Stop from Antigravity.app; Antigravity IDE ran the tools but the probe ended before its Stop (ADR-0015)"
+    }
+  }
+]
