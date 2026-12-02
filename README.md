@@ -10,7 +10,7 @@
 
 **Your senior AI agent plans. Cheap agents write the code.**
 
-pi-hub is a daemon that lets a senior agent — Claude Code, Codex or any MCP client — hand coding work to junior [Pi](https://github.com/earendil-works/pi) agents running on cheap models (DeepSeek, GLM, Kimi, local models). The senior plans and accepts the result. The juniors write code in isolated git worktrees. The senior gets back a short summary with the cost instead of the whole work log, so expensive tokens go only to design and review.
+pi-hub is a daemon that lets a senior agent — Claude Code, Codex, Antigravity, ZCode or any MCP client — hand coding work to junior [Pi](https://github.com/earendil-works/pi) agents running on cheap models (DeepSeek, GLM, Kimi, local models). The senior plans and accepts the result. The juniors write code in isolated git worktrees. The senior gets back a short summary with the cost instead of the whole work log, so expensive tokens go only to design and review.
 
 > **Status:** early, actively developed (stage 4 of 5: multi-session and remote hub). It works end to end on the author's projects; expect rough edges and breaking changes.
 
@@ -65,7 +65,7 @@ What this means in practice:
 - **Escalation instead of manual retries.** If a model still fails after the fix round, the hub passes the task to the next model in the role's `escalate` chain.
 - **Workers ask instead of guessing.** A worker can call `ask`; the question reaches the senior right away (through `wait`, a footer on any tool reply, or the Stop hook), and the answer goes back to the same worker process. Optional `clarify` mode makes the worker propose a plan first.
 - **The right model for the job.** Roles (`code`, `docs`, …) map to models. An optional smart router picks the role when the senior did not.
-- **Several sessions and clients on one project.** Claude Code and Codex can work in the same repository at once: a shared task board, a fair queue across sessions, and `adopt` for tasks of a closed session.
+- **Several sessions and clients on one project.** Claude Code, Codex, Antigravity and ZCode can work in the same repository at once: a shared task board, a fair queue across sessions, and `adopt` for tasks of a closed session.
 - **Heavy work on another machine.** Workers, keys and builds can live on a build-box next to caches and test databases; the senior stays on your laptop and talks to it over SSH.
 - **Delegation is off by default.** You turn it on per session with `/architect on`. When it is off, the hub itself rejects calls — the ban is held by the hub, not by a prompt.
 
@@ -78,7 +78,7 @@ What this means in practice:
 ```mermaid
 flowchart LR
   subgraph Laptop["Your machine"]
-    S["Senior agent<br/>Claude Code / Codex / MCP client"]
+    S["Senior agent<br/>Claude Code / Codex / Antigravity / ZCode / MCP client"]
     SH["pi-hub-shim<br/>(stdio MCP pipe)"]
     S <--> SH
   end
@@ -104,7 +104,7 @@ The senior sees nine short MCP tools: `architect_mode`, `start`, `wait`, `status
 
 ## Install
 
-You need Node.js ≥ 24, pnpm, git and [Pi](https://github.com/earendil-works/pi) 1.6.1 (`pi --version`).
+You need Node.js ≥ 24, pnpm, git and [Pi](https://github.com/earendil-works/pi) 1.x (`pi --version`). The hub is tested with 1.6.1; with another 1.x it works and `pi-hub doctor` shows a warning.
 
 ```bash
 git clone https://github.com/askidmobile/pi-hub.git && cd pi-hub
@@ -126,6 +126,8 @@ pi-hub init
 - installs the Claude Code plugin from this repository (`claude plugin marketplace add …`, `claude plugin install pi-hub@pi-hub-local --scope user`); if `claude` is not in PATH it prints these commands;
 - asks about the smart router. System One picks a task role when the senior did not; the default preset is 9router, and you put `NINEROUTER_API_KEY` into `~/.pi-hub/.env` yourself. Details: [ADR-0008](docs/adr/0008-smart-router-setup.md);
 - if Codex is installed, sets up the `~/.codex/pi-hub.config.toml` profile and the architect skill. Only the block between `# >>> pi-hub` / `# <<< pi-hub` is changed, with a `.bak` copy first. Skip with `--no-codex`;
+- if ZCode (`zcode` or ZCode.app) is installed, builds the plugin into `~/.pi-hub/plugins/zcode` with absolute paths to `node` and the shim, installs it from a local marketplace and turns it on for the app (`~/.zcode/cli/config.json`, `.bak` first). Skip with `--no-zcode`;
+- if Antigravity (`agy`) is installed, builds the plugin into `~/.pi-hub/plugins/antigravity`, installs it with `agy plugin install` and allows the pi-hub tools (`mcp(pi-hub_pi-hub/*)` in `~/.gemini/antigravity-cli/settings.json`, `.bak` first). Skip with `--no-antigravity`;
 - finishes with `pi-hub doctor`.
 
 Non-interactive, for example on a build server:
@@ -144,9 +146,13 @@ The key is read from the provider's environment variable, not from arguments, so
 
 **Codex** — run `codex --profile pi-hub` in an allowed repository. On the first start, trust the pi-hub hook (`/hooks`); `pi-hub doctor` shows whether it is trusted. Architect mode is off on connect; turn it on with `/architect on` or by asking "turn on architect mode". Details: [plugins/codex/README.md](plugins/codex/README.md).
 
+**ZCode** — `zcode` or ZCode.app in an allowed repository, then `/architect on`. Tool calls need no confirmation. Details: [plugins/zcode/README.md](plugins/zcode/README.md).
+
+**Antigravity** — `agy`, Antigravity.app or Antigravity IDE, then `/architect on`. The server starts outside the project, so the senior passes `repo` to `start` and `status` (the rule of the plugin tells it to). Details: [plugins/antigravity/README.md](plugins/antigravity/README.md).
+
 Then talk to the senior as usual — "add pagination to the orders API and cover it with tests". In architect mode it plans, delegates to workers, reviews what comes back and merges.
 
-Useful in both clients: `/workers` (this session's workers and their questions), `/workers adopt <id>` (take over a task of a closed session), `/workers doctor`, and the `usage_report` tool for spending.
+Useful in every client: `/workers` (this session's workers and their questions), `/workers adopt <id>` (take over a task of a closed session), `/workers doctor`, and the `usage_report` tool for spending.
 
 ## A hub on a build-box
 
@@ -175,12 +181,12 @@ How it works: the shim runs `ssh host pi-hub-shim --relay`, and the hub finds th
 | --- | --- |
 | `pi-hub init` | First-time setup of `~/.pi-hub` and the plugins; `--remote host` for a hub on a build-box |
 | `pi-hub repo add [path]` | Connects a project (current folder by default): adds the git root to `allowed_repos`. The daemon picks it up without a restart; `pi-hub repo` lists them |
-| `pi-hub doctor` | Checks config, key, Pi version, worker extension, role and escalation models, prices, smart router, Codex, Stop hook, git, shim, daemon (on the build-box after `init --remote`) |
+| `pi-hub doctor` | Checks config, key, Pi version, worker extension, role and escalation models, prices, smart router, Codex, ZCode, Antigravity, Stop hook, git, shim, daemon (on the build-box after `init --remote`) |
 | `pi-hub status` | Tasks of all sessions (read only); "↑" next to a model means escalation; queued tasks show why they wait |
 | `pi-hub router status\|test\|off` | Smart router: settings, a test question, turning it off |
 | `pi-hub serve` | The daemon in the foreground (normally the shim starts it) |
 
-In Claude Code and Codex: `/architect on|off`, `/workers`, `/workers adopt <id>`, `/workers doctor`, `/connect`.
+In every client: `/architect on|off`, `/workers`, `/workers adopt <id>`, `/workers doctor`, `/connect`.
 
 ## Configuration
 

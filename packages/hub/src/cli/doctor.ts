@@ -44,6 +44,25 @@ const ok = (name: string, detail: string): Check => ({ name, level: "ok", detail
 const warn = (name: string, detail: string): Check => ({ name, level: "warn", detail });
 const fail = (name: string, detail: string): Check => ({ name, level: "fail", detail });
 
+/**
+ * The installed Pi against `pi.version`. The hub runs whatever Pi is installed: another MAJOR may
+ * change the RPC format (fail), another MINOR or patch is a warning with the way to accept it.
+ */
+export function piVersionCheck(installed: string, pinned: string): Check {
+  if (installed === pinned) return ok("Pi", `версия ${installed}`);
+  const major = (v: string) => v.split(".")[0];
+  if (major(installed) !== major(pinned)) {
+    return fail(
+      "Pi",
+      `версия ${installed}, а хаб рассчитан на ${pinned}: другая старшая версия может изменить формат RPC; поставьте Pi ${major(pinned)}.x`,
+    );
+  }
+  return warn(
+    "Pi",
+    `версия ${installed}, хаб проверен с ${pinned}: работает, при сбоях воркеров — сообщите; принять версию — pi.version: ${installed} в config.yaml`,
+  );
+}
+
 export async function runDoctor(
   env: NodeJS.ProcessEnv = process.env,
   opts: DoctorOptions = {},
@@ -92,16 +111,12 @@ export async function runDoctor(
   }
 
   const piVersion = await piVersionOf(config);
-  if (piVersion.error) {
-    checks.push(fail("Pi", `${config.pi.bin} не запускается: ${piVersion.error}`));
-  } else if (piVersion.version !== config.pi.version) {
-    checks.push(
-      fail("Pi", `версия ${piVersion.version}, а закреплена ${config.pi.version} (pi.version)`),
-    );
+  if (piVersion.version) {
+    checks.push(piVersionCheck(piVersion.version, config.pi.version));
   } else {
-    checks.push(ok("Pi", `версия ${piVersion.version}`));
+    checks.push(fail("Pi", `${config.pi.bin} не запускается: ${piVersion.error}`));
   }
-  if (config.pi.version !== PINNED_PI_VERSION) {
+  if (config.pi.version !== PINNED_PI_VERSION && config.pi.version !== piVersion.version) {
     checks.push(
       warn("Pi", `pi.version = ${config.pi.version}, хаб проверен с ${PINNED_PI_VERSION}`),
     );

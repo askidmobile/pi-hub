@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findInPath, runDoctor } from "../src/cli/doctor.js";
+import { findInPath, piVersionCheck, runDoctor } from "../src/cli/doctor.js";
 import { applyInit, connectPlugin, findAppClaude, renderConfig } from "../src/cli/init.js";
 import { formatTasks, listTasks } from "../src/cli/status.js";
 import { migrate, openDatabase } from "../src/storage/db.js";
@@ -212,11 +212,17 @@ describe("pi-hub doctor", () => {
     expect(warns.map((c) => c.name)).toEqual(["демон"]);
   });
 
-  it("fails on a Pi version other than the pinned one", async () => {
-    setup("fake/success", "1.5.0");
+  it("another MINOR of Pi is a warning that says how to accept it", async () => {
+    setup("fake/success", "1.7.0");
     const pi = byName(await runDoctor(env), "Pi");
-    expect(pi?.level).toBe("fail");
-    expect(pi?.detail).toContain("1.5.0");
+    expect(pi?.level).toBe("warn");
+    expect(pi?.detail).toContain("pi.version: 1.7.0");
+  });
+
+  it("another MAJOR of Pi fails: the RPC format may differ", () => {
+    expect(piVersionCheck("2.0.0", "1.6.1").level).toBe("fail");
+    expect(piVersionCheck("1.5.0", "1.6.1").level).toBe("warn");
+    expect(piVersionCheck("1.6.1", "1.6.1").level).toBe("ok");
   });
 
   it("fails when Pi does not see the default model", async () => {

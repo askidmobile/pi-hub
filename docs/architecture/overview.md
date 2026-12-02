@@ -8,7 +8,8 @@
 ```
  машина пользователя                               машина хаба (та же или build-box)
 ┌───────────────────────────┐                     ┌──────────────────────────────────────────────┐
-│ Claude Code / Codex       │                     │ pi-hub daemon (Node.js, один процесс)         │
+│ Claude Code / Codex /     │
+│ Antigravity / ZCode       │                     │ pi-hub daemon (Node.js, один процесс)         │
 │  ├─ MCP stdio ─► shim ────┼── unix-сокет ──────►│  transport ─► MCP-фасад (Server на соединение)│
 │  │                        │   или ssh stdio     │      │                                        │
 │  └─ хуки SessionStart/Stop┼── pi-hub hook ─────►│  менеджер сессий ◄─► хранилище (SQLite WAL)   │
