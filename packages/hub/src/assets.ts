@@ -26,3 +26,13 @@ export function claudePluginDir(): string {
 export function codexPluginDir(): string {
   return join(piExtensionDir(), "..", "..", "plugins", "codex");
 }
+
+/** A path inside this repository (`plugins/…`, `config/…`). */
+export function repoPath(...parts: string[]): string {
+  return join(piExtensionDir(), "..", "..", ...parts);
+}
+
+/** The shim entry the client plugins run with an absolute `node` (plan 2026-12-02 PD-C01). */
+export function shimEntry(): string {
+  return join(piExtensionDir(), "..", "shim", "dist", "index.js");
+}

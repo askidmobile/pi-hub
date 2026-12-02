@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import net from "node:net";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { claudePluginDir, defaultExtensionPath } from "../assets.js";
 import { loadHub, loadSecrets } from "../config/load.js";
@@ -13,9 +13,11 @@ import { allowlistedEnv } from "../pi-rpc/launcher.js";
 import { type PiModelInfo, PiRpcClient } from "../pi-rpc/pi-rpc-client.js";
 import { providerKeyEnv } from "../pi-rpc/provider-env.js";
 import { parseModelRef } from "../router/model-resolver.js";
+import { clientPluginChecks, ZCODE } from "./client-plugins.js";
 import { inspectProfile, skillPath, skillState } from "./codex-profile.js";
 import { remoteChecks } from "./remote.js";
 import { FAILURES_WARN_AT, failuresInRow } from "./router.js";
+import { findInPath } from "./which.js";
 
 /**
  * `pi-hub doctor` (spec FR-031): config, provider key, pinned Pi version, worker extension,
@@ -127,6 +129,12 @@ export async function runDoctor(
 
   checks.push(...routerChecks(config, secrets.values, join(paths.logsDir, "router.log")));
   checks.push(...codexChecks(env));
+  checks.push(
+    ...(await clientPluginChecks(ZCODE, {
+      hubHome: paths.home,
+      ...(env.PATH ? { path: env.PATH } : {}),
+    })),
+  );
 
   try {
     const { stdout } = await run("git", ["--version"], { timeout: 5_000 });
@@ -434,19 +442,6 @@ function runWithInput(
   });
 }
 
-export function findInPath(bin: string, pathVar = process.env.PATH ?? ""): string | undefined {
-  for (const dir of pathVar.split(delimiter)) {
-    if (!dir) continue;
-    const candidate = join(dir, bin);
-    try {
-      if (statSync(candidate).isFile()) return candidate;
-    } catch {
-      /* not here */
-    }
-  }
-  return undefined;
-}
-
 function socketAlive(path: string): Promise<boolean> {
   return new Promise((resolve) => {
     const s = net.connect(path);
@@ -469,3 +464,5 @@ export function formatChecks(checks: Check[]): string {
 export function hasFailures(checks: Check[]): boolean {
   return checks.some((c) => c.level === "fail");
 }
+
+export { findInPath };

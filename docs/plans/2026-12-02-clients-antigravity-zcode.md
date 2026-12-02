@@ -1,7 +1,7 @@
 # Plan: Клиенты Antigravity и ZCode (мини-этап 4а)
 
 **Date:** 2026-12-02
-**Status:** 🔄 Фазы 0–2 из 5 выполнены
+**Status:** 🔄 Фазы 0–3 из 5 выполнены
 **Priority:** P1
 **Specification:** [docs/specs/2026-12-02-clients-antigravity-zcode.md](../specs/2026-12-02-clients-antigravity-zcode.md)
 
@@ -65,8 +65,8 @@ graph TD
 - [x] `transport/unix-server.ts` — до `HelloSchema.safeParse`: если `client` — строка не из `CLIENT_KINDS`, ответить `hello_reject` / `incompatible_protocol` с текстом «клиент <x> неизвестен хабу <версия>: update the hub» (FR-C02). То же для `hook_query` (хук пропускает ход).
 - [x] `config/schema.ts` — `clients` по `CLIENT_KINDS`; `CLIENT_DEFAULTS.antigravity` и `.zcode`: `tool_list: "static"`, `delegation_on_connect: false`, `max_wait_sec` = таймаут плагина − 30 с (стартовое 870 при таймауте 900 с; уточняется фазой 0).
 - [x] `facade/mcp-facade.ts`, `tasks/task-service.ts` — `status({ repo })`: доска проекта по `repo` (тот же поиск проекта, что в `start`), без `repo` — проект сессии; задачи сессии всегда с полем проекта (FR-C08, FR-C17).
-- [ ] `assets.ts` — `pluginTemplateDir(client)` для `zcode`, `antigravity`.
-- [ ] `cli/client-plugins.ts` (новый) — общий модуль для двух клиентов:
+- [x] `assets.ts` — `pluginTemplateDir(client)` для `zcode`, `antigravity`.
+- [x] `cli/client-plugins.ts` (новый) — общий модуль для двух клиентов:
 
 ```pseudo
 ClientPluginSpec {
@@ -106,7 +106,7 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 
 - [x] `plugins/_shared/` — источник текстов: `architect-skill.md`, `commands/{architect,workers,connect}.md`, `rule.md` с подстановками `{{QUESTION_TOOL}}`, `{{CLIENT_NAME}}`, `{{SHELL_NOTE}}` и блоками по клиенту.
 - [x] `scripts/build-plugins.mjs` — собирает тексты в `plugins/{claude-code,codex,zcode,antigravity}`; `--check` — сравнивает и падает при расхождении (CI) (FR-C20).
-- [ ] `plugins/zcode/` — `.zcode-plugin/plugin.json` (`name: pi-hub`, `version`), `.mcp.json` (`command: {{NODE}}`, `args: [{{SHIM}}, --client, zcode]`, `env.PI_HUB_PROJECT_DIR: ${CLAUDE_PROJECT_DIR}`, `timeoutMs`, разрешение инструментов, если ZCode его читает из плагина), `hooks/hooks.json` (Stop: `{{NODE}} {{SHIM}} hook stop --client zcode`, `timeoutMs: 2000`), `commands/`, `skills/architect/SKILL.md`, `README.md` (ограничение 3 продолжений подряд) (FR-C04).
+- [x] `plugins/zcode/` — `.zcode-plugin/plugin.json` (`name: pi-hub`, `version`), `.mcp.json` (`command: {{NODE}}`, `args: [{{SHIM}}, --client, zcode]`, `env.PI_HUB_PROJECT_DIR: ${CLAUDE_PROJECT_DIR}`, `timeoutMs`, разрешение инструментов, если ZCode его читает из плагина), `hooks/hooks.json` (Stop: `{{NODE}} {{SHIM}} hook stop --client zcode`, `timeoutMs: 2000`), `commands/`, `skills/architect/SKILL.md`, `README.md` (ограничение 3 продолжений подряд) (FR-C04).
 - [ ] `plugins/antigravity/` — `plugin.json`, `mcp_config.json` (`pi-hub`: `command`, `args`, `timeoutSeconds`), `hooks.json` (событие конца хода по итогам фазы 0), `rules/pi-hub.md` (`trigger: model_decision`), `skills/{architect,workers,connect}/SKILL.md` (команды Antigravity — скилы, вызываемые `/<имя>`), разрешение `mcp(pi-hub/*)`, `README.md` (FR-C05).
 - [x] Версии манифестов: `scripts/check-plugin-versions.mjs` — если в PR изменены файлы `plugins/<клиент>/`, а `version` манифеста нет → ошибка (FR-C16). Шаг в CI.
 
@@ -170,13 +170,18 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 - deviated: манифест для проверки версий указан в `targets.json`; Codex манифеста не имеет и пропускается. Проверка сравнивает базу с рабочим деревом, поэтому работает и локально (`pnpm check:plugins`). В CI — отдельная задача `plugins`.
 
 ### Phase 3: Плагин ZCode (estimate: 6 h)
-- [ ] Шаблон `plugins/zcode/*` (собирается из `_shared`)
-- [ ] `cli/client-plugins.ts`: `render`, `detect`, `installPlugin`, `installedState` для `zcode` → `packages/hub/src/cli/client-plugins.ts`, `assets.ts`. Установка — локальный маркетплейс `~/.pi-hub/plugins` (`pi-hub-local`) → `zcode plugins marketplace add`, `install pi-hub@pi-hub-local --scope user --yes` (PD-C07)
-- [ ] Ключ включения `plugins.enabledPlugins["pi-hub@pi-hub-local"]` в `~/.zcode/cli/config.json` (и `setting.json`), копия `.bak` (PD-C11)
-- [ ] `init`: установка, `--no-zcode` → `cli/main.ts`
-- [ ] `doctor`: `clientPluginChecks(zcode)` → `cli/doctor.ts`
-- [ ] Тесты: `render` подставляет пути и пишет `.pi-hub-build`; повторный `installPlugin` — `kept`; разбор `list --json` (фикстура) и неразборчивый вывод → `⚠`; отсутствующий `node` → `✗`; версия новее проверенной → `⚠`
-- **Independent check:** на машине автора `pi-hub init --yes` ставит плагин, `zcode plugins list` показывает `pi-hub`, `zcode plugins validate ~/.pi-hub/plugins/zcode` проходит, `pi-hub doctor` — `✓ ZCode`.
+- [x] Шаблон `plugins/zcode/*` (собирается из `_shared`)
+- [x] `cli/client-plugins.ts`: `render`, `detect`, `installPlugin`, `installedState` для `zcode` → `packages/hub/src/cli/client-plugins.ts`, `assets.ts`. Установка — локальный маркетплейс `~/.pi-hub/plugins` (`pi-hub-local`) → `zcode plugins marketplace add`, `install pi-hub@pi-hub-local --scope user --yes` (PD-C07)
+- [x] Ключ включения `plugins.enabledPlugins["pi-hub@pi-hub-local"]` в `~/.zcode/cli/config.json` (и `setting.json`), копия `.bak` (PD-C11)
+- [x] `init`: установка, `--no-zcode` → `cli/main.ts`
+- [x] `doctor`: `clientPluginChecks(zcode)` → `cli/doctor.ts`
+- [x] Тесты: `render` подставляет пути и пишет `.pi-hub-build`; повторный `installPlugin` — `kept`; разбор `list --json` (фикстура) и неразборчивый вывод → `⚠`; отсутствующий `node` → `✗`; версия новее проверенной → `⚠`
+- **Independent check:** на машине автора `pi-hub init --yes` ставит плагин, `zcode plugins list` показывает `pi-hub`, `zcode plugins validate ~/.pi-hub/plugins/zcode` проходит, `pi-hub doctor` — `✓ ZCode`. Сделано без установки: собранный во временную папку плагин проходит `zcode plugins validate --source`; установка на машине автора — по его согласию (меняет `~/.zcode/cli`).
+- deviated: в `.mcp.json` нет `env.PI_HUB_PROJECT_DIR`: ZCode запускает сервер с `cwd` = проект (ADR-0015), а неподставленная `${CLAUDE_PROJECT_DIR}` только мешала бы.
+- deviated: ZCode кэширует плагин по версии, поэтому новая сборка той же версии (другой `node`, правка шаблона) ставится через `uninstall --force` + `install`, а не `update`.
+- deviated: `findInPath` вынесен в `cli/which.ts` (без цикла импортов `doctor` ↔ `client-plugins`); `assets.ts` получил `repoPath` и `shimEntry`.
+- deviated: `QUESTION_TOOL` для ZCode — нейтральная формулировка («your tool for asking the user (or ask in your reply and stop)»): имя инструмента вопросов ZCode не проверено, уточняется в фазе 5.
+- инцидент: первый прогон тестов вызвал настоящий `zcode` из `pi-hub init` в `cli.test.ts` и поставил плагин из временной папки на машине автора. Откатано (плагин и маркетплейс удалены, `config.json` восстановлен из `.bak`, совпадавшего с ним без ключа pi-hub); тесты `init` теперь передают `--no-zcode` (TD-002).
 
 ### Phase 4: Плагин Antigravity (estimate: 6 h)
 - [ ] Шаблон `plugins/antigravity/*` по итогам ADR-0015 (событие хука, формат ответа, `timeoutSeconds`, разрешение)
@@ -204,7 +209,7 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 | FR-C01 ✅ | 1 | `CLIENT_KINDS`, `z.enum`, `PROTOCOL_VERSION 1.1.0`, `clients` в конфиге |
 | FR-C02 ✅ | 1 | Отказ «update the hub» в `unix-server.ts` |
 | FR-C03 ✅ | 1, 0 | `CLIENT_DEFAULTS`; потолок `wait` по таймауту из ADR-0015 |
-| FR-C04 | 3 | `plugins/zcode` |
+| FR-C04 ✅ | 3 | `plugins/zcode` |
 | FR-C05 | 4 | `plugins/antigravity` |
 | FR-C06 | 0, 3, 4, 5 | Проба хука; хуки плагинов; ручная приёмка трёх путей |
 | FR-C07 | 0, 5 | PID-цепочки в пробе; приёмка в CLI и приложении |
@@ -276,4 +281,5 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 
 | # | Description | Phase | Priority |
 |---|-------------|-------|----------|
+| TD-002 | Тест, запускающий `pi-hub init`, должен передавать `--no-zcode` (и `--no-antigravity` с фазы 4), иначе трогает клиентов машины. Надёжнее — переменная окружения, отключающая клиентские плагины во всех тестах | 3 | Medium |
 | TD-001 | Shim до 1.1 принимает `hook_share` нового shim за запрос хука: если у него в этот момент есть непоказанный вопрос, вопрос помечается показанным, хотя старшему не дошёл (остаётся строка «ожидают ответа»). Бывает только при обновлении, когда старый и новый shim одного агента и проекта живы одновременно | 1 | Low |

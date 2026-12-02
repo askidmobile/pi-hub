@@ -104,6 +104,8 @@ describe("pi-hub init", () => {
       "--pi-bin",
       pi,
       "--no-plugin",
+      // never touch the real ZCode of the machine running the tests
+      "--no-zcode",
     ];
     const out = execFileSync(process.execPath, args, { env, encoding: "utf8" });
     expect(out).toContain("✓ Pi видит модель: fake/success");
@@ -148,6 +150,7 @@ describe("pi-hub init: providers from extensions and the app's claude", () => {
         "--extension",
         ext,
         "--no-plugin",
+        "--no-zcode",
         "--no-check",
       ],
       { env, encoding: "utf8" },
@@ -197,8 +200,9 @@ describe("pi-hub doctor", () => {
     setup("fake/success");
     const checks = await runDoctor(env);
     expect(checks.filter((c) => c.level === "fail")).toEqual([]);
-    // Codex checks depend on whether codex is installed here (codex-profile.test.ts covers them)
-    const warns = checks.filter((c) => c.level === "warn" && !/Codex/.test(c.name));
+    // Codex and ZCode checks depend on what is installed here (codex-profile.test.ts and
+    // client-plugins.test.ts cover them)
+    const warns = checks.filter((c) => c.level === "warn" && !/Codex|ZCode/.test(c.name));
     expect(warns.map((c) => c.name)).toEqual(["демон"]);
   });
 

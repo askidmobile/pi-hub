@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "pi-hub": {
+      "type": "stdio",
+      "command": "{{NODE}}",
+      "args": ["{{SHIM}}", "--client", "zcode"],
+      "timeoutMs": 900000
+    }
+  }
+}

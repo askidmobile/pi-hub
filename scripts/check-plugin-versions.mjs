@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const targets = JSON.parse(readFileSync(join(root, "plugins", "_shared", "targets.json"), "utf8"));
 const base = process.argv[2] ?? process.env.BASE ?? "HEAD~1";
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+const git = (...args) =>
+  execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 const changed = git("diff", "--name-only", base, "--", "plugins").split("\n").filter(Boolean);
 const untracked = git("ls-files", "--others", "--exclude-standard", "--", "plugins")

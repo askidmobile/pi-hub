@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { loadHub } from "../config/load.js";
 import { AlreadyRunningError, startDaemon } from "../daemon.js";
 import { providerKeyEnv } from "../pi-rpc/provider-env.js";
+import { type ClientPluginSpec, detect, installPlugin, ZCODE } from "./client-plugins.js";
 import { inspectProfile, installProfile, installSkill } from "./codex-profile.js";
 import { CODEX_TRUST_STEP, findInPath, formatChecks, hasFailures, runDoctor } from "./doctor.js";
 import {
@@ -124,6 +125,27 @@ async function initLocal(
   }
 }
 
+/** One line per client plugin; a failure sets the exit code but does not stop `init`. */
+async function initClientPlugin(spec: ClientPluginSpec, hubHome: string): Promise<void> {
+  const found = detect(spec);
+  if (!found) return;
+  if (!found.bin) {
+    console.log(
+      `${spec.title}: нет команды ${spec.bin} в PATH — плагин не установлен; установите CLI ${spec.title} и повторите pi-hub init.`,
+    );
+    return;
+  }
+  try {
+    const r = await installPlugin(spec, { hubHome }, found.bin);
+    const word = { created: "установлен", updated: "обновлён", kept: "без изменений" }[r.action];
+    const enabled = r.enabled.length ? `; включён в ${r.enabled.join(", ")} (копии .bak)` : "";
+    console.log(`Плагин ${spec.title} ${spec.id} ${r.version} — ${word}${enabled}.`);
+  } catch (e) {
+    console.log(`Плагин ${spec.title} не установлен: ${(e as Error).message}`);
+    process.exitCode = 1;
+  }
+}
+
 /** `pi-hub` CLI: `serve`, `init`, `doctor`, `status`. */
 const program = new Command()
   .name("pi-hub")
@@ -171,6 +193,7 @@ program
   .option("--router-url <url>", "System One URL for a custom endpoint")
   .option("--no-plugin", "do not connect the Claude Code plugin")
   .option("--no-codex", "do not install the Codex profile ~/.codex/pi-hub.config.toml")
+  .option("--no-zcode", "do not install the ZCode plugin")
   .option("--no-check", "skip the final doctor checks")
   .option("--remote <host>", "the hub runs on another machine: ssh host (stage 4 FR-323)")
   .option("--remote-command <path>", "full path of pi-hub-shim on that machine (nvm and the like)")
@@ -184,6 +207,7 @@ program
         extension: string[];
         plugin: boolean;
         codex: boolean;
+        zcode: boolean;
         check: boolean;
         remote?: string;
         remoteCommand?: string;
@@ -230,6 +254,9 @@ program
           process.exitCode = 1;
         }
       }
+
+      // ZCode plugin (spec 2026-12-02 FR-C09): built with absolute paths, local marketplace.
+      if (opts.zcode) await initClientPlugin(ZCODE, paths.home);
 
       if (opts.check) {
         const checks = await runDoctor();

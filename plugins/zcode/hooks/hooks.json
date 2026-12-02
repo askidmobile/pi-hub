@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "process",
+            "command": "{{NODE}}",
+            "args": ["{{SHIM}}", "hook", "stop", "--client", "zcode"],
+            "timeoutMs": 2000
+          }
+        ]
+      }
+    ]
+  }
+}
