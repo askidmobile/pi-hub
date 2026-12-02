@@ -367,13 +367,16 @@ CREATE TABLE notifications (
 - deviated: shim вырос до 1074 строк (`remote.ts` 143, `relay.ts` 49, `hub-socket.ts` 79 — подключение к хабу вынесено из `mcp.ts`). Решений о задачах в нём нет; разбор ошибок ssh продублирован в хабе (TD-403).
 
 ### Phase 7: Закрытие и ручные проверки (estimate: 5 h)
-- [ ] Скилы и команды `/workers adopt` для Claude Code и Codex (FR-304, FR-330) → `plugins/*`
-- [ ] ADR-0014, дополнения ADR-0002 и ADR-0007, `task-lifecycle.md`, `hub.example.yaml`, README
-- [ ] Ручная проверка автора: Remote Login на Mac (около 5 мин) → я проверяю `init --remote localhost` с nvm, `BatchMode` и таймаутами, задача с вопросом через настоящий ssh
+- [x] Скилы и команды `/workers adopt` для Claude Code и Codex (FR-304, FR-330) → `plugins/*`
+- [x] ADR-0014, дополнения ADR-0002 и ADR-0007, `task-lifecycle.md`, `hub.example.yaml`, README
+- [x] Ручная проверка автора: Remote Login на Mac (около 5 мин) → я проверяю `init --remote localhost` с nvm, `BatchMode` и таймаутами, задача с вопросом через настоящий ssh
 - [ ] Ручная проверка автора: Claude Code и Codex параллельно в двух проектах по 2 задачи; перезапуск Claude Code и `adopt`
 - [ ] Ручная проверка автора: хаб на реальной второй машине (адрес — отложенный вопрос спецификации)
 - [ ] `pnpm build && pnpm lint && pnpm typecheck && pnpm test`, CI зелёный, чистая установка по README
 - **Independent check:** ворота этапа 4 из спецификации отмечены.
+- deviated: в скилы добавлены два правила: доска перед `start` (FR-330) и `adopt` чужой задачи только по просьбе или для своей работы, плюс повтор вызова после перезапуска хаба. Из `/workers` Codex убран несуществующий `all` с токеном администратора (токены — этап 5, D-306). В примеры конфигов добавлены `transport.remote`, `remote_command`, `build_lock`, `disconnect_grace_seconds`, `overlap_ignore`.
+- deviated: настоящий `ssh localhost` (BatchMode, ключ из агента, `PI_HUB_HOME` build-box отдельный, фейковый воркер) выявил два пробела, оба исправлены. (1) Shim на build-box запускал `pi-hub serve` из PATH, а при установке `link:bins` в PATH неинтерактивного ssh нет ни `pi-hub`, ни `node`, и демон не стартовал. Теперь shim по умолчанию запускает соседний `packages/hub/dist/cli/main.js` тем же `node` (`hubCommand`/`serveCommand` в `hub-socket.ts`). (2) Обёртка `link:bins` и бинарники npm (`#!/usr/bin/env node`) без `node` в PATH давали «pi-hub-shim не найден», хотя файл на месте. Теперь отдельный текст «не нашёл node: укажите полные пути к node и shim» (shim и хаб, тесты `shim/test/remote.test.ts`, `explainSsh`).
+- Результат проверки через настоящий ssh: без ключа хоста `init --remote` отвечает за 0,2 с «требует пароль или подтверждение ключа хоста», shim не виснет (заглушка с тем же текстом), хук пропускает ход. С ключом: подключение и `architect_mode` 0,5 с, задача с вопросом → хук блокирует за 34–40 мс → `send` → `done`, ветка `pi/<id>` в общем bare-remote, `init --remote` проверил протокол (ответ 188 мс) и `doctor` build-box, `pi-hub status` показал задачу с build-box.
 
 **Итого:** ~44 h.
 
@@ -384,7 +387,7 @@ CREATE TABLE notifications (
 | FR-301 | 1, 3 | `TaskBoardRow`, доска в `status`, строка в `start` |
 | FR-302 | 3 | права на чужую задачу |
 | FR-303 | 2, 3 | таймер отключения, `Ownership.onDisconnected` |
-| FR-304 | 1, 3, 7 | инструмент `adopt`, атомарная смена владельца, `/workers adopt` |
+| FR-304 | 1, 3, 7 ✅ | инструмент `adopt`, атомарная смена владельца, `/workers adopt` |
 | FR-305 | 3 | подвал «задачи без владельца» |
 | FR-306 | 3 | `sweepOrphans`, `status_before_orphan` |
 | FR-307 | 4 | `scheduler.ts`, `queue_reason` |
@@ -398,7 +401,7 @@ CREATE TABLE notifications (
 | FR-322 | 3 | `Notifier` |
 | FR-323 | 6 ✅ | `init --remote` |
 | FR-324 | 6 ✅ | `doctor`, `pi-hub status` |
-| FR-330 | 7 | скилы |
+| FR-330 | 7 ✅ | скилы |
 
 ## Complexity & principle deviations
 
@@ -454,6 +457,7 @@ CREATE TABLE notifications (
 
 | # | Description | Phase | Priority |
 |---|-------------|-------|----------|
+| TD-405 | `doctor` на build-box, вызванный через ssh, предупреждает «pi-hub-shim нет в PATH» и «хук Stop не сработает»: там это не нужно, shim вызывается по `remote_command`, хук работает на ноутбуке. `doctor` не знает, что его вызвали удалённо | 7 | Low |
 | TD-403 | Разбор ошибок ssh («нужен вход по ключу», «pi-hub-shim не найден») и сборка команды ssh есть и в shim (`remote.ts`), и в хабе (`cli/remote.ts`): shim не зависит от кода хаба. Тексты надо менять в двух местах | 6 | Low |
 | TD-404 | Тест `doctor` удалённого хаба идёт ~16 с: на «build-box» запускается настоящий `pi-hub doctor` со всеми проверками | 6 | Low |
 | TD-402 | Уведомление «вопрос ждёт ответа» отправляется один раз на задачу, а не на каждый вопрос: следующий долгий вопрос той же задачи уведомления не получит | 3 | Low |

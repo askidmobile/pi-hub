@@ -89,6 +89,9 @@ export function runRemote(
 export function explainSsh(t: RemoteTarget, r: RemoteRun): string {
   const { host } = sshTarget(t.remote);
   const said = r.stderr.split("\n").filter(Boolean).slice(-2).join(" | ");
+  if (/\bnode: (?:command )?not found|env: ['‘]?node['’]?: No such file/.test(r.stderr)) {
+    return `${t.remote_command || SHIM} на ${host} не нашёл node: неинтерактивный ssh не загружает nvm и профиль оболочки. Укажите в remote_command полный путь к node и к shim: pi-hub init --remote ${host} --remote-command "/путь/к/node /путь/к/pi-hub/packages/shim/dist/index.js"`;
+  }
   if (r.code === 127 || /command not found|No such file or directory/i.test(r.stderr)) {
     return `${t.remote_command || SHIM} не найден на ${host}: укажите remote_command с полным путём (pi-hub init --remote ${host} --remote-command /путь/к/pi-hub-shim)`;
   }

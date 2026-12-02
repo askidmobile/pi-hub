@@ -3,6 +3,8 @@ delegation = "on"
 daily_budget_usd = 5.0
 # Runs in a fresh worktree before the worker starts (spec stage 1, FR-024).
 setup = "pnpm install --frozen-lockfile"
+# Left out of the file overlap warning between parallel tasks (lock files always are; stage 4 FR-320).
+# overlap_ignore = ["docs/**", "CHANGELOG.md"]
 
 [quality]
 test = "pnpm test"

@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import net from "node:net";
 import { homedir } from "node:os";
 import { delimiter, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Reaching the hub daemon on this machine: connect to its socket, start `pi-hub serve` when
@@ -18,14 +20,23 @@ function jsonCommand(raw: string | undefined): string[] | null {
     : null;
 }
 
-/** `pi-hub serve`; tests and wrappers override it with `PI_HUB_SERVE_COMMAND` (JSON array). */
-export function serveCommand(): string[] {
-  return jsonCommand(process.env.PI_HUB_SERVE_COMMAND) ?? ["pi-hub", "serve"];
+/**
+ * The hub CLI of the same checkout (`pnpm run link:bins` install): run by this very node, so
+ * it starts even where a non-interactive ssh sees neither `pi-hub` nor `node` in PATH.
+ */
+function siblingHub(): string[] | null {
+  const main = fileURLToPath(new URL("../../hub/dist/cli/main.js", import.meta.url));
+  return existsSync(main) ? [process.execPath, main] : null;
 }
 
-/** The `pi-hub` CLI: `PI_HUB_COMMAND` (JSON array) or `pi-hub`. */
+/** The `pi-hub` CLI: `PI_HUB_COMMAND` (JSON array), the hub next to this shim, or `pi-hub`. */
 export function hubCommand(): string[] {
-  return jsonCommand(process.env.PI_HUB_COMMAND) ?? ["pi-hub"];
+  return jsonCommand(process.env.PI_HUB_COMMAND) ?? siblingHub() ?? ["pi-hub"];
+}
+
+/** `pi-hub serve`; tests and wrappers override it with `PI_HUB_SERVE_COMMAND` (JSON array). */
+export function serveCommand(): string[] {
+  return jsonCommand(process.env.PI_HUB_SERVE_COMMAND) ?? [...hubCommand(), "serve"];
 }
 
 /**

@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultExtensionPath } from "../src/assets.js";
-import { remoteChecks } from "../src/cli/remote.js";
+import { explainSsh, remoteChecks } from "../src/cli/remote.js";
 import { type DaemonHandle, startDaemon } from "../src/daemon.js";
 import { FAKE_WORKER, initRepo, tempDir } from "./helpers.js";
 
@@ -307,4 +307,19 @@ describe("remote hub through ssh (stage 4 scenario 4)", () => {
     expect(checks[0]?.detail).toMatch(/протокол 1\.\d+\.\d+, ответ \d+ мс/);
     expect(checks.some((c) => c.name === "build-box: конфиг")).toBe(true);
   }, 60_000);
+});
+
+describe("explainSsh", () => {
+  const t = { remote: "ssh://bb", remote_command: "/home/u/.local/bin/pi-hub-shim" };
+  const run = (stderr: string, code: number | null) => ({ code, stdout: "", stderr, ms: 1 });
+  it("node missing behind the shim (a real ssh with nvm): full paths of node and shim", () => {
+    const m = explainSsh(t, run("env: node: No such file or directory", 127));
+    expect(m).toContain("не нашёл node");
+    expect(m).toContain("--remote-command");
+  });
+  it("the shim itself missing", () => {
+    expect(explainSsh(t, run("zsh:1: no such file or directory: x", 127))).toContain(
+      "не найден на bb",
+    );
+  });
 });

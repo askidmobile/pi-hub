@@ -32,10 +32,16 @@ router:
 transport:
   unix_socket: ~/.pi-hub/hub.sock
   # http: { host: 127.0.0.1, port: 7433 }   # remote: only via SSH tunnel / VPN
+  # Stage 4 (ADR-0014): the hub runs on a build-box; set on the senior's machine by
+  # `pi-hub init --remote host`. The build-box itself keeps the unix socket.
+  # remote: ssh://user@build-box:22
+  # remote_command: /home/user/.nvm/versions/node/v24.11.0/bin/pi-hub-shim  # nvm: full path
 limits:
   max_workers_hub: 4
   max_workers_project: 2
-  max_workers_session: 2
+  max_workers_session: 2 # a queue goes round the sessions (stage 4 FR-307)
+  build_lock: project # quality checks queue per project; machine: one at a time on the host
+  disconnect_grace_seconds: 60 # a dropped shim reconnects with its token inside this window
   # Per-task ceilings are off by default (BD-021): uncomment to stop a runaway worker.
   # max_task_minutes: 60
   # max_task_usd: 2.0
@@ -43,6 +49,6 @@ clients: # ADR-0006, ADR-0010
   claude-code: { tool_list: dynamic, max_wait_sec: 1500, progress_every_sec: 60 }
   codex: { tool_list: static, max_wait_sec: 870 } # off on connect, like every client (D-207)
   mcp: { tool_list: static, max_wait_sec: 50 }
-orphan_after_minutes: 30
+orphan_after_minutes: 30 # needs_input/interrupted tasks of a gone session → orphaned → adopt
 notify_user_after_minutes: 15
 retention_days: 30

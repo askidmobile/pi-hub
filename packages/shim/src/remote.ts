@@ -133,6 +133,9 @@ export function remoteError(
 ): string {
   const { host } = sshTarget(cfg.remote);
   const said = stderr.split("\n").filter(Boolean).slice(-2).join(" | ");
+  if (/\bnode: (?:command )?not found|env: ['‘]?node['’]?: No such file/.test(stderr)) {
+    return `хаб ${host} недоступен: pi-hub-shim там не нашёл node (неинтерактивный ssh не загружает nvm); укажите remote_command с полными путями к node и shim (pi-hub init --remote ${host} --remote-command "/путь/к/node /путь/к/shim/dist/index.js")`;
+  }
   if (code === 127 || /command not found|No such file or directory/i.test(stderr)) {
     return `pi-hub-shim не найден на ${host}: укажите remote_command с полным путём (pi-hub init --remote ${host} --remote-command /путь/к/pi-hub-shim)`;
   }
