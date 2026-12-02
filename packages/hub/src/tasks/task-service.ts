@@ -32,6 +32,7 @@ import {
   type ReportScope,
 } from "./usage-report.js";
 import { type RunMode, type RunnerDeps, WorkerRun } from "./worker-runner.js";
+import { type SweptWorktree, sweepWorktrees } from "./worktree-sweep.js";
 
 const OWNERLESS_FOOTER_MS = 10 * 60_000;
 
@@ -113,6 +114,7 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
   private readonly router: RoleRouter;
   private readonly ownership: Ownership;
   private sweepTimer: NodeJS.Timeout | undefined;
+  private worktreeSweep: Promise<SweptWorktree[]> | undefined;
 
   constructor(private readonly deps: TaskServiceDeps) {
     super();
@@ -405,16 +407,35 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
     return this.ownership.sweep(now);
   }
 
-  /** The daemon runs the sweep at start and every `everyMs`. */
+  /** Worktrees of merged or long-finished tasks (ADR-0016 addendum); one sweep at a time. */
+  sweepWorktrees(now = Date.now()): Promise<SweptWorktree[]> {
+    if (!this.worktreeSweep) {
+      this.worktreeSweep = sweepWorktrees({
+        repos: this.deps.repos,
+        wm: this.deps.wm,
+        logger: this.deps.logger,
+        now,
+      }).finally(() => {
+        this.worktreeSweep = undefined;
+      });
+    }
+    return this.worktreeSweep;
+  }
+
+  /** The daemon runs the sweeps at start and every `everyMs`. */
   startSweeps(everyMs = 60_000): void {
-    this.sweepOwnership();
-    this.sweepTimer = setInterval(() => {
+    const sweep = () => {
       try {
         this.sweepOwnership();
       } catch (e) {
         this.deps.logger.error({ err: e }, "ownership sweep failed");
       }
-    }, everyMs);
+      this.sweepWorktrees().catch((e) =>
+        this.deps.logger.error({ err: e }, "worktree sweep failed"),
+      );
+    };
+    sweep();
+    this.sweepTimer = setInterval(sweep, everyMs);
     this.sweepTimer.unref();
   }
 
@@ -425,6 +446,14 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
       changed = await this.deps.wm
         .changedFiles(task.worktree_path, task.base_commit)
         .catch(() => []);
+    } else if (task.branch && task.base_commit) {
+      // the worktree was removed (sweep, or by hand after the merge): the branch keeps the work
+      const project = this.deps.repos.getProject(task.project_id);
+      if (project) {
+        changed = await this.deps.wm
+          .branchFiles(project.repo_root, task.branch, task.base_commit)
+          .catch(() => []);
+      }
     }
     return buildEnvelope({
       task,

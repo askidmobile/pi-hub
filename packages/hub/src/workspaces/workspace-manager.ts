@@ -134,7 +134,16 @@ export class WorkspaceManager {
     await this.lock.run(input.repoRoot, async () => {
       await this.ensureExcluded(input.repoRoot);
       mkdirSync(dirname(path), { recursive: true });
-      await git(input.repoRoot, ["worktree", "add", "-q", "-b", branch, path, baseCommit]);
+      // a worktree removed by hand or by the sweep leaves a stale entry and keeps its branch:
+      // the task resumes on that branch
+      await git(input.repoRoot, ["worktree", "prune"]).catch(() => undefined);
+      const resume = (await this.resolveCommit(input.repoRoot, branch)) !== null;
+      await git(
+        input.repoRoot,
+        resume
+          ? ["worktree", "add", "-q", path, branch]
+          : ["worktree", "add", "-q", "-b", branch, path, baseCommit],
+      );
     });
     return { path, branch, baseCommit };
   }

@@ -70,6 +70,9 @@ describe("board lines (pure)", () => {
       row({ id: `t_${1000 + i}`, owner_disconnected_at: gone, status: "needs_input" }),
     );
     const line = ownerlessLine(rows, "s_me") as string;
+    // a finished task needs no new owner: its result is open to the project
+    const done = row({ owner_disconnected_at: gone, status: "done", finished_at: gone });
+    expect(ownerlessLine([done], "s_me")).toBe(null);
     expect(line).toMatch(/^задачи без владельца: t_1000, t_1001/);
     expect(line).toMatch(/ — забрать через adopt$/);
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(MAX_LINE_BYTES);

@@ -8,7 +8,7 @@ import type { BoardTaskRow } from "../storage/repos.js";
 export const MAX_LINE_BYTES = 300;
 const TEXT_CHARS = 80;
 /** Finished tasks of a disconnected owner stay on the board this long (FR-301 scenario 2). */
-const FINISHED_VISIBLE_MS = 24 * 3600_000;
+export const FINISHED_VISIBLE_MS = 24 * 3600_000;
 
 /** Statuses of a task someone is still working on or waiting for. */
 export const BOARD_ACTIVE: ReadonlySet<TaskStatus> = new Set([
@@ -29,13 +29,14 @@ function recentlyFinished(t: BoardTaskRow, now: number): boolean {
   return Number.isFinite(at) && now - at <= FINISHED_VISIBLE_MS;
 }
 
-/** Tasks a disconnected session left behind that someone may adopt (FR-304). */
-export function ownerless(rows: readonly BoardTaskRow[], sessionId: string, now = Date.now()) {
+/**
+ * Tasks a disconnected session left behind that need a new owner (FR-304): unfinished ones only.
+ * A finished task needs no owner — its result is open to the project (`result`, FR-302) and stays
+ * on the board for a day.
+ */
+export function ownerless(rows: readonly BoardTaskRow[], sessionId: string) {
   return rows.filter(
-    (t) =>
-      t.owner_session_id !== sessionId &&
-      ownerGone(t) &&
-      (BOARD_ACTIVE.has(t.status) || recentlyFinished(t, now)),
+    (t) => t.owner_session_id !== sessionId && ownerGone(t) && BOARD_ACTIVE.has(t.status),
   );
 }
 
