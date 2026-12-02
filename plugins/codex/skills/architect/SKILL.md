@@ -1,6 +1,6 @@
 ---
 name: pi-hub-architect
-description: pi-hub delegation (MCP tools start/wait/send of the pi-hub server). Use ONLY after the user turned on pi-hub architect mode (/architect on) or asks to delegate to pi-hub workers.
+description: pi-hub delegation (MCP tools start/wait/send of the pi-hub server). Use ONLY after the user turned on pi-hub architect mode (/architect on) or asks to delegate to pi-hub workers or to connect a project to pi-hub.
 ---
 
 1. Do not write code yourself. Split work into tasks with acceptance criteria, at most 3–4 subtasks each.
@@ -15,3 +15,4 @@ description: pi-hub delegation (MCP tools start/wait/send of the pi-hub server).
 10. After each step tell the user its cost and the session total in one sentence (from `result`); say "цена неизвестна" as is, never guess a price.
 11. Questions about spending ("сколько потрачено за неделю, на каких моделях") → one `usage_report(scope, period)` call; retell it in 1–2 sentences.
 12. A task of a closed or restarted session shows up as «задачи без владельца» or in `project` with `owner: "disconnected"`. Take it over with `adopt(task_id)` only when the user asks or it belongs to your work; then `wait`/`send` it as your own. After a hub restart a call may fail with «повторите»: call it again.
+13. «репозиторий … не подключён к pi-hub» from `start`, or the user asks to connect this project: run `pi-hub repo add <repo root>` in the shell (the user allows it), then `start` again. Never edit `~/.pi-hub/config.yaml` yourself.

@@ -106,3 +106,32 @@ export function loadSecrets(file: string): Secrets {
   }
   return { values, warnings };
 }
+
+/**
+ * Keeps `config.allowed_repos` of a running daemon in step with the file (`pi-hub repo add`
+ * works without a restart). Reads the file again only when its mtime changed; an unreadable
+ * or invalid file keeps the last good list. Other settings still need a restart.
+ */
+export function watchAllowedRepos(config: HubConfig, file: string): void {
+  let list = config.allowed_repos;
+  let seen = existsSync(file) ? statSync(file).mtimeMs : 0;
+  Object.defineProperty(config, "allowed_repos", {
+    enumerable: true,
+    configurable: true,
+    get(): string[] {
+      try {
+        const mtime = existsSync(file) ? statSync(file).mtimeMs : 0;
+        if (mtime !== seen) {
+          seen = mtime;
+          list = loadHubConfig(file).allowed_repos;
+        }
+      } catch {
+        // keep the last good list
+      }
+      return list;
+    },
+    set(v: string[]) {
+      list = v;
+    },
+  });
+}

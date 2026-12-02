@@ -178,7 +178,7 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
     if (!this.deps.config.allowed_repos.includes(repoRoot)) {
       throw new HubError(
         "repo_not_allowed",
-        `репозиторий ${repoRoot} не в allowed_repos (~/.pi-hub/config.yaml, pi-hub init)`,
+        `репозиторий ${repoRoot} не подключён к pi-hub: выполните в shell pi-hub repo add ${repoRoot} (команда /connect)`,
       );
     }
     const remoteBase = relay

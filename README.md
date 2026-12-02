@@ -49,6 +49,8 @@ DEEPSEEK_API_KEY=… pi-hub init --yes --model deepseek/deepseek-flash --repo ~/
 
 Ключ берётся из переменной провайдера в окружении, а не из аргументов, чтобы не попасть в историю оболочки.
 
+Новый проект подключается одной командой `pi-hub repo add` в его папке, или фразой агенту «подключи этот проект к pi-hub» (команда `/connect`): агент запускает ту же команду, клиент спрашивает разрешения.
+
 Дальше откройте Claude Code в разрешённом репозитории и включите режим архитектора: `/architect on`. Демон запускать не нужно — shim поднимает его сам и оставляет работать после закрытия Claude Code.
 
 В Codex: `codex --profile pi-hub` в разрешённом репозитории. При первом запуске доверьте хук pi-hub (`/hooks`) — `pi-hub doctor` покажет, доверен ли он. Режим архитектора выключен при подключении, включается `/architect on` или просьбой «включи режим архитектора» (инструмент `architect_mode`). Подробно — [plugins/codex/README.md](plugins/codex/README.md).
@@ -79,12 +81,13 @@ pi-hub init --remote user@build-box --remote-command /home/user/.nvm/versions/no
 | Команда | Что делает |
 | --- | --- |
 | `pi-hub init` | Первичная настройка `~/.pi-hub` и подключение плагина; `--remote host` — хаб на build-box |
+| `pi-hub repo add [путь]` | Подключает проект (по умолчанию текущую папку) к хабу: добавляет корень git-репозитория в `allowed_repos`. Демон подхватывает изменение без перезапуска; `pi-hub repo` — список |
 | `pi-hub doctor` | Проверяет (после `init --remote` — на build-box через ssh) конфиг, ключ, версию Pi, расширение воркера, видит ли Pi модели ролей и цепочек, цены, умный роутер, Codex, хук Stop, git, shim, демон |
 | `pi-hub status` | Задачи всех сессий (только чтение); «↑» у модели — эскалация, причина ожидания у задач в очереди |
 | `pi-hub router status\|test\|off` | Умный роутер: настройки, тестовый вопрос, выключение |
 | `pi-hub serve` | Демон на переднем плане (обычно его запускает shim) |
 
-В Claude Code и Codex: `/architect on\|off`, `/workers`, `/workers adopt <id>` (забрать задачу закрытой сессии), `/workers doctor`. Расходы — инструмент `usage_report` (по сессии, проекту или всем, за день, неделю, месяц).
+В Claude Code и Codex: `/architect on\|off`, `/workers`, `/workers adopt <id>` (забрать задачу закрытой сессии), `/workers doctor`, `/connect` (подключить проект). Расходы — инструмент `usage_report` (по сессии, проекту или всем, за день, неделю, месяц).
 
 Сравнение моделей на эталонных задачах: `npm run bench` ([benchmarks/tasks/README.md](benchmarks/tasks/README.md), результаты — `benchmarks/results/`).
 

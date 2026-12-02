@@ -15,6 +15,7 @@ import {
   splitRepos,
 } from "./init.js";
 import { explainSsh, runRemote, toRemoteUrl, writeRemoteConfig } from "./remote.js";
+import { addRepo } from "./repo.js";
 import {
   formatRouterStatus,
   formatRouterTest,
@@ -281,6 +282,46 @@ routerCmd
     if (writeRouterConfig(paths.config, { smart: false })) {
       console.log(`Умный роутер выключен.\n${RESTART_HINT}`);
     } else console.log("Умный роутер уже выключен.");
+  });
+
+const repoCmd = program
+  .command("repo")
+  .description("Projects connected to the hub (allowed_repos)");
+repoCmd
+  .command("add [path]")
+  .description("Connect a project: add its git root to allowed_repos (default: the current folder)")
+  .action(async (path: string | undefined) => {
+    const { paths, config } = loadHub();
+    if (config.transport.remote) {
+      // the hub on the build-box works in its own clone, matched by origin (stage 4 FR-308)
+      console.error(
+        `pi-hub repo add: хаб на ${config.transport.remote}: подключите клон проекта там — ssh в build-box и pi-hub repo add /путь/к/клону`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    const r = await addRepo(paths.config, path ?? process.cwd());
+    if (!r.ok) {
+      console.error(`pi-hub repo add: ${r.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(
+      r.added
+        ? `Проект ${r.repoRoot} подключён к pi-hub. Демон подхватит его сам, перезапуск не нужен.`
+        : `Проект ${r.repoRoot} уже подключён.`,
+    );
+  });
+repoCmd
+  .command("list", { isDefault: true })
+  .description("Show connected projects")
+  .action(() => {
+    const { config } = loadHub();
+    console.log(
+      config.allowed_repos.length
+        ? config.allowed_repos.join("\n")
+        : "Нет подключённых проектов: pi-hub repo add",
+    );
   });
 
 program

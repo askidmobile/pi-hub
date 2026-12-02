@@ -15,7 +15,7 @@ import { join } from "node:path";
 import type { Logger } from "pino";
 import { Accounting } from "./accounting/accounting.js";
 import { defaultExtensionPath } from "./assets.js";
-import { loadHub, loadSecrets } from "./config/load.js";
+import { loadHub, loadSecrets, watchAllowedRepos } from "./config/load.js";
 import type { HubPaths } from "./config/paths.js";
 import { PriceBook } from "./config/prices.js";
 import type { HubConfig } from "./config/schema.js";
@@ -101,6 +101,7 @@ function readLock(file: string): string | undefined {
 
 export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise<DaemonHandle> {
   const { paths, config } = loadHub(env);
+  watchAllowedRepos(config, paths.config);
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const releaseLock = acquireLock(paths.lock);
   let server: net.Server | undefined;
