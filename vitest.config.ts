@@ -1,11 +1,16 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-const src = (pkg: string) =>
-  fileURLToPath(new URL(`./packages/${pkg}/src/index.ts`, import.meta.url));
+const protocolSrc = fileURLToPath(new URL("./packages/protocol/src/", import.meta.url));
 
 export default defineConfig({
-  resolve: { alias: { "@pi-hub/protocol": src("protocol") } },
+  resolve: {
+    alias: [
+      // subpath exports (`@pi-hub/protocol/version`, `/status`) map to their source files
+      { find: /^@pi-hub\/protocol\/(.+)$/, replacement: `${protocolSrc}$1.ts` },
+      { find: /^@pi-hub\/protocol$/, replacement: `${protocolSrc}index.ts` },
+    ],
+  },
   test: {
     include: ["packages/*/test/**/*.test.ts", "packages/*/src/**/*.test.ts"],
   },

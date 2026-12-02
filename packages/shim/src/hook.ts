@@ -1,31 +1,60 @@
 /**
- * `pi-hub-shim hook stop` (stage 2 spec FR-109, FR-110; plan PD-102, PD-111; stage 4 FR-309).
- * Reads the hook JSON from stdin and asks the MCP shim of its own session: it is the
- * nearest ancestor with `<hub home>/run/<pid>.sock` (plan PD-401, PD-409). Without one (an old
- * shim, a socket that could not be opened) it asks the hub one `hook_query` over the hub
- * socket, as in stage 2. Prints `{"decision":"block","reason":…}` when told so. Any failure (no hub, timeout,
- * bad input) prints nothing and exits 0: the senior is never blocked by a broken hook.
+ * `pi-hub-shim hook stop --client <kind>` (stage 2 spec FR-109, FR-110; plan PD-102, PD-111;
+ * stage 4 FR-309; spec 2026-12-02 FR-C05).
+ * Reads the hook JSON from stdin and asks the MCP shim of its own session: the nearest ancestor
+ * with `<hub home>/run/<pid>-<project key>.sock` or `<pid>.sock` (plan PD-401, PD-409, PD-C09).
+ * Without one (an old shim, a socket two sessions share, a socket that could not be opened) it
+ * asks the hub one `hook_query` over the hub socket, as in stage 2. When told to block it prints
+ * the client's own reply (`formatHookReply`). Any failure (no hub, timeout, bad input, unknown
+ * client) prints nothing and exits 0: the senior is never blocked by a broken hook.
  * The whole run stays within ~80 ms; failures go to `<hub home>/logs/hooks.log`.
  */
 import { execFile } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
+import { type ClientKind, isClientKind } from "@pi-hub/protocol/status";
 import { PROTOCOL_VERSION } from "@pi-hub/protocol/version";
-import { hubHome, socketPath } from "./paths.js";
+import { hookSocketPath, hubHome, projectKey, socketPath } from "./paths.js";
 
 const BUDGET_MS = 80;
 const STDIN_MS = 30;
 
-interface HookInput {
-  cwd?: unknown;
-  stop_hook_active?: unknown;
+/** What the hook needs from the client's JSON: snake_case (Claude Code, Codex, ZCode) or camelCase (Antigravity). */
+export interface HookInput {
+  cwd?: string;
+  stopHookActive?: boolean;
+}
+
+export function parseHookInput(raw: string): HookInput {
+  let v: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = raw.trim() ? JSON.parse(raw) : {};
+    if (parsed && typeof parsed === "object") v = parsed as Record<string, unknown>;
+  } catch {
+    // keep defaults: the hub still finds the session by PID
+  }
+  const active = v.stop_hook_active ?? v.stopHookActive;
+  return {
+    ...(typeof v.cwd === "string" ? { cwd: v.cwd } : {}),
+    ...(typeof active === "boolean" ? { stopHookActive: active } : {}),
+  };
+}
+
+/**
+ * The reply that makes the client continue its turn with `reason` (ADR-0015 decision 2):
+ * Antigravity continues on `continue`, the others on `block`.
+ */
+export function formatHookReply(client: ClientKind, reason: string): string {
+  return JSON.stringify({ decision: client === "antigravity" ? "continue" : "block", reason });
 }
 
 interface HookReply {
   type?: string;
   block?: boolean;
   reason?: string;
+  /** The shim shares its socket with another session: only the hub can tell whose Stop this is. */
+  ask_hub?: boolean;
 }
 
 function readStdin(ms: number): Promise<string> {
@@ -91,17 +120,29 @@ function parentOf(pid: number): Promise<number | null> {
 }
 
 /**
- * The socket of this session's MCP shim: the shim names it by the agent's PID, and the agent
- * is our parent or a few steps up (`claude → sh → hook`). The socket file is checked before
- * each `ps`, so the usual case costs no process at all (PD-409).
+ * The socket of this session's MCP shim: the shim names it by the agent's PID (plus the project
+ * key when it knows its project), and the agent is our parent or a few steps up
+ * (`claude → sh → hook`). Socket files are checked before each `ps`, so the usual case costs no
+ * process at all (PD-409).
  */
-async function findShimSocket(): Promise<string | null> {
+/** `<pid>-<key>.sock`, then `<pid>.sock`, then the only `<pid>-*.sock` (the hook ran outside the project). */
+function socketOf(dir: string, pid: number, key: string | null): string | null {
+  const named = key
+    ? [hookSocketPath(pid, key), hookSocketPath(pid, null)]
+    : [hookSocketPath(pid, null)];
+  for (const path of named) if (existsSync(path)) return path;
+  const keyed = readdirSync(dir).filter((f) => f.startsWith(`${pid}-`) && f.endsWith(".sock"));
+  return keyed.length === 1 && keyed[0] ? join(dir, keyed[0]) : null;
+}
+
+export async function findShimSocket(cwd: string, startPid = process.ppid): Promise<string | null> {
   const dir = join(hubHome(), "run");
   if (!existsSync(dir)) return null;
-  let pid: number | null = process.ppid;
+  const key = projectKey(cwd);
+  let pid: number | null = startPid;
   for (let i = 0; i < MAX_ANCESTORS && pid && pid > 1; i++) {
-    const path = join(dir, `${pid}.sock`);
-    if (existsSync(path)) return path;
+    const found = socketOf(dir, pid, key);
+    if (found) return found;
     pid = await parentOf(pid);
   }
   return null;
@@ -129,27 +170,23 @@ export async function runHook(event: string | undefined): Promise<void> {
   const deadline = Date.now() + BUDGET_MS;
   try {
     if (event !== "stop") throw new Error(`неизвестное событие хука: ${event ?? "—"}`);
-    const raw = await readStdin(STDIN_MS);
-    let input: HookInput = {};
-    try {
-      input = raw.trim() ? (JSON.parse(raw) as HookInput) : {};
-    } catch {
-      // keep defaults: the hub still finds the session by PID
-    }
     const i = process.argv.indexOf("--client");
     const client = (i >= 0 ? process.argv[i + 1] : undefined) ?? "claude-code";
-    const local = await findShimSocket();
+    if (!isClientKind(client)) throw new Error(`неизвестный клиент хука: ${client}`);
+    const input = parseHookInput(await readStdin(STDIN_MS));
+    const cwd = input.cwd ?? process.cwd();
+    const local = await findShimSocket(cwd);
     if (local) {
       try {
         const r = await ask(
-          { type: "hook_query", stop_hook_active: input.stop_hook_active === true },
+          { type: "hook_query", stop_hook_active: input.stopHookActive === true },
           deadline - Date.now(),
           local,
         );
         if (r.type === "hook_reply" && r.block && r.reason) {
-          return finish(JSON.stringify({ decision: "block", reason: r.reason }));
+          return finish(formatHookReply(client, r.reason));
         }
-        return finish("");
+        if (!r.ask_hub) return finish("");
       } catch {
         // a stale socket of a dead shim: ask the hub instead
       }
@@ -161,15 +198,13 @@ export async function runHook(event: string | undefined): Promise<void> {
         event: "stop",
         client,
         pid: process.pid,
-        cwd: typeof input.cwd === "string" ? input.cwd : process.cwd(),
-        ...(typeof input.stop_hook_active === "boolean"
-          ? { stop_hook_active: input.stop_hook_active }
-          : {}),
+        cwd,
+        ...(input.stopHookActive !== undefined ? { stop_hook_active: input.stopHookActive } : {}),
       },
       deadline - Date.now(),
     );
     if (reply.type === "hook_reply" && reply.block && reply.reason) {
-      return finish(JSON.stringify({ decision: "block", reason: reply.reason }));
+      return finish(formatHookReply(client, reply.reason));
     }
   } catch (e) {
     logFailure((e as Error).message);

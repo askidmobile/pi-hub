@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultExtensionPath } from "../src/assets.js";
 import { type DaemonHandle, startDaemon } from "../src/daemon.js";
-import { FAKE_WORKER, initRepo, tempDir } from "./helpers.js";
+import { FAKE_WORKER, initRepo, shimSocketPath, tempDir } from "./helpers.js";
 import { makeHarness } from "./task-harness.js";
 
 /**
@@ -224,8 +224,7 @@ describe("session survives a dropped socket and a hub restart (stage 4 FR-311)",
     ).toMatchObject({
       status: "needs_input",
     });
-    const sock = join(home, "run", `${process.pid}.sock`);
-    expect(await until(() => existsSync(sock))).toBe(true);
+    expect(await until(() => existsSync(shimSocketPath(home)))).toBe(true);
     expect((await runHook(home, { cwd: repo, stop_hook_active: true })).stdout).toBe("");
     const blocked = JSON.parse((await runHook(home, { cwd: repo })).stdout);
     expect(blocked).toMatchObject({ decision: "block" });
@@ -276,8 +275,8 @@ describe("session survives a dropped socket and a hub restart (stage 4 FR-311)",
       }),
     );
     await c.callTool({ name: "wait", arguments: { task_id, timeout: 3 } });
-    const sock = join(home, "run", `${process.pid}.sock`);
-    expect(await until(() => existsSync(sock))).toBe(true);
+    expect(await until(() => existsSync(shimSocketPath(home)))).toBe(true);
+    const sock = shimSocketPath(home);
     rmSync(sock);
     writeFileSync(sock, "not a socket");
     const blocked = await runHook(home, { cwd: repo });

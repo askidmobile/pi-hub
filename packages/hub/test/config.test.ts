@@ -45,6 +45,14 @@ describe("hub config", () => {
     expect(c.limits.max_task_minutes).toBeUndefined();
     expect(c.pi.version).toBe(PINNED_PI_VERSION);
     expect(CLIENT_DEFAULTS["claude-code"].max_wait_sec).toBe(1500);
+    // ADR-0015: both send list_changed; wait stays below the plugins' 900 s call timeout
+    for (const c of ["antigravity", "zcode"] as const) {
+      expect(CLIENT_DEFAULTS[c]).toEqual({
+        tool_list: "dynamic",
+        max_wait_sec: 870,
+        delegation_on_connect: false,
+      });
+    }
   });
 
   it("parses roles, expands ~ in allowed_repos and applies nested defaults", () => {

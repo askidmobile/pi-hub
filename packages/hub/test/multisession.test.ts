@@ -110,11 +110,11 @@ describe("sessions of one project (TaskService)", () => {
     const a = await connect(h);
     const t = await start(h, "fake/hang");
     const b = await second();
-    const board = h.service.board(b);
+    const board = await h.service.board(b);
     expect(board).toEqual([
       expect.objectContaining({ task_id: t.task_id, client: "claude-code", owner: "other" }),
     ]);
-    expect(h.service.board(a)).toEqual([]);
+    expect(await h.service.board(a)).toEqual([]);
 
     const s = await h.service.start(b, {
       task: "Second",
@@ -134,6 +134,43 @@ describe("sessions of one project (TaskService)", () => {
     expect(() => h.service.adopt(b, t.task_id)).toThrow(/подключён/);
   });
 
+  it("a session without a project (Antigravity): board by repo, tasks marked with their repo (spec D-C12, FR-C17)", async () => {
+    await connect(h);
+    const t = await start(h, "fake/hang");
+    const outside = tempDir("pihub-ag-");
+    try {
+      const { session } = await h.sessions.connect({
+        client: "antigravity",
+        parent_pid: 8,
+        cwd: outside.path,
+      });
+      expect(session.project_id).toBe(null);
+      h.sessions.setMode(session.id, "on");
+      expect(await h.service.board(session.id)).toEqual([]);
+      expect(await h.service.board(session.id, h.repo)).toEqual([
+        expect.objectContaining({ task_id: t.task_id, owner: "other", client: "claude-code" }),
+      ]);
+      await expect(h.service.board(session.id, outside.path)).rejects.toThrow(/не git/);
+      const own = await h.service.start(session.id, {
+        task: "Own",
+        model: "fake/hang",
+        repo: h.repo,
+        base_branch: "main",
+      });
+      const rows = h.service.status(session.id);
+      expect(rows).toEqual([expect.objectContaining({ task_id: own.task_id })]);
+      expect(rows[0]?.repo).toBe(
+        h.repos.getProject(h.repos.getTask(own.task_id)?.project_id ?? "")?.repo_root,
+      );
+      // a session with a project gets no repo marker
+      expect(
+        h.service.status(h.repos.getTask(t.task_id)?.owner_session_id ?? "")[0]?.repo,
+      ).toBeUndefined();
+    } finally {
+      outside.cleanup();
+    }
+  });
+
   it("a task of another project is invisible", async () => {
     await connect(h);
     const t = await start(h, "fake/hang");
@@ -144,7 +181,7 @@ describe("sessions of one project (TaskService)", () => {
       project_id: p.id,
       mode: "on",
     });
-    expect(h.service.board(stranger.id)).toEqual([]);
+    expect(await h.service.board(stranger.id)).toEqual([]);
     await expect(h.service.result(stranger.id, t.task_id)).rejects.toThrow(/не найдена/);
   });
 
@@ -156,7 +193,10 @@ describe("sessions of one project (TaskService)", () => {
     const c = await second("claude-code");
     h.repos.markDisconnected(a, new Date().toISOString());
 
-    expect(h.service.board(b)[0]).toMatchObject({ task_id: t.task_id, owner: "disconnected" });
+    expect((await h.service.board(b))[0]).toMatchObject({
+      task_id: t.task_id,
+      owner: "disconnected",
+    });
     expect(h.service.ownerlessFooter(b)).toBe(
       `задачи без владельца: ${t.task_id} — забрать через adopt`,
     );

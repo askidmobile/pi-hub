@@ -14,7 +14,10 @@ export const WaitInput = z.object({
   task_id: z.string(),
   timeout: z.number().int().positive().max(3600),
 });
-export const StatusInput = z.object({ scope: z.enum(["mine", "all"]).optional() });
+export const StatusInput = z.object({
+  /** Board of this repository's project; for a session without a project (spec D-C12). */
+  repo: z.string().optional(),
+});
 export const SendInput = z.object({ task_id: z.string(), message: z.string().min(1) });
 export const TaskIdInput = z.object({ task_id: z.string() });
 export const UsageReportInput = z.object({
@@ -42,7 +45,8 @@ export const TOOL_DESCRIPTIONS: Record<DelegationTool | "architect_mode", string
   architect_mode: "Turn pi-hub delegation on/off for this session (only when the user asks).",
   start: "Delegate a coding task to a cheap Pi worker in its own git branch. Returns task_id.",
   wait: "Wait for a task to finish or ask a question (long poll). If still running, call wait again.",
-  status: "This session's tasks with status and cost, plus other active tasks of the project.",
+  status:
+    "This session's tasks with status and cost, plus other active tasks of the project (or of repo).",
   result: "Final envelope of a task: summary, assumptions, branch, changed files, cost, warnings.",
   cancel: "Stop a task. Its worktree and branch are kept.",
   send: "Answer a worker question, or send a finished/failed/interrupted task back for more work.",

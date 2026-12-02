@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultExtensionPath } from "../src/assets.js";
 import { explainSsh, remoteChecks } from "../src/cli/remote.js";
 import { type DaemonHandle, startDaemon } from "../src/daemon.js";
-import { FAKE_WORKER, initRepo, tempDir } from "./helpers.js";
+import { FAKE_WORKER, initRepo, shimSocketPath, tempDir } from "./helpers.js";
 
 /**
  * Stage 4 plan phase 6: a hub on a «build-box» reached through ssh (scenario 4, FR-308,
@@ -172,7 +172,7 @@ describe("remote hub through ssh (stage 4 scenario 4)", () => {
     ).toMatchObject({ status: "needs_input" });
 
     // the hook asks the laptop's shim, the question came over ssh
-    expect(existsSync(join(local, "run", `${process.pid}.sock`))).toBe(true);
+    expect(existsSync(shimSocketPath(local))).toBe(true);
     const blocked = await runHook(local);
     expect(JSON.parse(blocked.stdout)).toMatchObject({ decision: "block" });
     expect(blocked.stdout).toContain(s.task_id);

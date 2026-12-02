@@ -10,17 +10,19 @@
  */
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   type ClientKind,
   HOOK_STATE_METHOD,
+  isClientKind,
   LOCAL_HEAD_META,
   PROTOCOL_VERSION,
 } from "@pi-hub/protocol";
 import { connectWithAutostart } from "./hub-socket.js";
 import { type HookState, LocalHookSocket } from "./local-socket.js";
-import { hubHome, projectDir, socketPath } from "./paths.js";
+import { hookSocketPath, hubHome, projectDir, projectKey, socketPath } from "./paths.js";
 import {
   projectGit,
   readShimConfig,
@@ -185,21 +187,46 @@ async function serveStub(text: string): Promise<void> {
   process.stdin.resume();
 }
 
+/**
+ * The client's first bytes (its `initialize`). The shim registers a session in the hub only after
+ * them: ZCode starts MCP servers and abandons them without a word (ADR-0015 decision 9).
+ * Null when stdin closes first.
+ */
+function firstInput(): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    const onData = (chunk: Buffer) => {
+      process.stdin.off("end", onEnd);
+      process.stdin.pause();
+      resolve(chunk);
+    };
+    const onEnd = () => {
+      process.stdin.off("data", onData);
+      resolve(null);
+    };
+    process.stdin.once("data", onData);
+    process.stdin.once("end", onEnd);
+  });
+}
+
 async function main(): Promise<void> {
-  const client = (argValue("--client") ?? "mcp") as ClientKind;
+  // A client this shim does not know yet still gets a working session, as a plain MCP client.
+  const named = argValue("--client");
+  const client: ClientKind = isClientKind(named) ? named : "mcp";
   const cwd = projectDir(process.env.PI_HUB_PROJECT_DIR, process.cwd());
-  process.stdin.pause();
+  const first = await firstInput();
+  if (!first) return;
   const remote = readShimConfig();
   const connect = remote ? connectRemote(remote, client, cwd) : connectLocal(client, cwd);
-  const first = await connect(undefined);
-  if (!first.ok) {
+  const conn = await connect(undefined);
+  if (!conn.ok) {
+    process.stdin.unshift(first);
     return serveStub(
-      remote ? first.message : `pi-hub недоступен: ${first.message}. Запустите \`pi-hub doctor\`.`,
+      remote ? conn.message : `pi-hub недоступен: ${conn.message}. Запустите \`pi-hub doctor\`.`,
     );
   }
   // The Stop hook of this session asks here (stage 4 FR-309): the agent is our parent.
   const hookSocket = new LocalHookSocket(
-    join(hubHome(), "run", `${process.ppid}.sock`),
+    hookSocketPath(process.ppid, projectKey(cwd)),
     join(hubHome(), "logs", "hooks.log"),
     (ids) => session.sendControl({ type: "hook_shown", question_ids: ids }),
   );
@@ -220,9 +247,10 @@ async function main(): Promise<void> {
       process.exit(0);
     },
   });
-  session.start(first.socket, first.ack, first.rest);
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk: string) => session.fromClient(chunk));
+  session.start(conn.socket, conn.ack, conn.rest);
+  const decoder = new StringDecoder("utf8");
+  session.fromClient(decoder.write(first));
+  process.stdin.on("data", (chunk: Buffer) => session.fromClient(decoder.write(chunk)));
   process.stdin.on("end", () => session.end());
   process.stdin.resume();
 }

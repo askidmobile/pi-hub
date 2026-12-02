@@ -129,6 +129,51 @@ describe("HookResolver and HookService", () => {
     expect(blocked.reason).toContain("Redis or table? Варианты: Redis; table.");
   });
 
+  it("one agent process for every session (Antigravity, ZCode.app): project, then the open question (ADR-0015)", async () => {
+    const other = join(dir.path, "other");
+    mkdirSync(other);
+    initRepo(other);
+    const otherId = repos.upsertProject((await gitTopLevel(other)) as string, null).id;
+    const shared = (client: "antigravity" | "zcode", project: string | null) => {
+      const s = repos.createSession({ client, parent_pid: 100, project_id: project, mode: "on" });
+      connected.add(s.id);
+      return s;
+    };
+    const zq = (cwd: string) => ({ ...q(111), client: "zcode" as const, cwd });
+    // ZCode.app: sessions of two projects under one zcode-cli
+    const z1 = shared("zcode", projectId);
+    shared("zcode", otherId);
+    expect(await resolver().resolve(zq(repo))).toMatchObject({
+      session: { id: z1.id },
+      via: "shared",
+    });
+    // Antigravity: sessions without a project; the one with a question of the hook's project
+    const aq = (cwd: string) => ({ ...q(111), client: "antigravity" as const, cwd });
+    const a1 = shared("antigravity", null);
+    const a2 = shared("antigravity", null);
+    expect(await resolver().resolve(aq(repo))).toMatchObject({ session: null });
+    const t = repos.insertTask({
+      owner_session_id: a2.id,
+      project_id: projectId,
+      task_text: "x",
+      base_branch: "main",
+      role: "code",
+      model: "fake/ask",
+      routed_by: "rules",
+      route_reason: "",
+    });
+    ask(t.id);
+    expect(await resolver().resolve(aq(repo))).toMatchObject({
+      session: { id: a2.id },
+      via: "shared",
+    });
+    // a question of another project does not pick a session for this one
+    expect(await resolver().resolve(aq(other))).toMatchObject({ session: null });
+    const blocked = await service().decide(aq(repo));
+    expect(blocked.block).toBe(true);
+    expect(a1.id).not.toBe(a2.id);
+  });
+
   it("falls back to the only connected session of the project; two of them are ambiguous (FR-122)", async () => {
     const a = session(999);
     expect(await resolver().resolve(q(311))).toMatchObject({

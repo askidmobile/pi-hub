@@ -45,7 +45,7 @@ async function connectClient(
   home: string,
   cwd: string,
   serveCommand?: string[],
-  kind: "claude-code" | "codex" = "claude-code",
+  kind: string = "claude-code",
 ) {
   const listChanged: number[] = [];
   const client = new Client({ name: "test-senior", version: "0" });
@@ -276,6 +276,60 @@ describe("MCP over shim with an in-process daemon", () => {
     expect(reply).toContain("update the hub");
   });
 
+  const hello = (client: string) =>
+    new Promise<string>((resolve) => {
+      const s = net.connect(hub.paths.socket, () => {
+        s.write(
+          `${JSON.stringify({ type: "hello", protocol_version: "1.1.0", client, parent_pid: 1, pid: 2, cwd: repo })}\n`,
+        );
+      });
+      let buf = "";
+      s.on("data", (d) => {
+        buf += d.toString();
+        if (buf.includes("\n")) {
+          s.destroy();
+          resolve(buf);
+        }
+      });
+    });
+
+  it("accepts zcode and antigravity; a client the hub does not know is told to update the hub (FR-C02)", async () => {
+    for (const client of ["zcode", "antigravity"]) {
+      const first = (await hello(client)).split("\n")[0] as string;
+      expect(JSON.parse(first)).toMatchObject({ type: "hello_ack" });
+    }
+    const reply = await hello("cursor");
+    expect(JSON.parse(reply)).toMatchObject({
+      type: "hello_reject",
+      reason: "incompatible_protocol",
+    });
+    expect(reply).toContain("client cursor is not known");
+    expect(reply).toContain("update the hub");
+  });
+
+  it("the shim registers no session before the client speaks (ZCode abandons servers, ADR-0015)", async () => {
+    const shim = spawn(process.execPath, [SHIM, "--client", "zcode"], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        PI_HUB_HOME: home,
+      },
+      cwd: repo,
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    const exited = new Promise((r) => shim.once("exit", r));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(hub.hosts.size).toBe(0);
+    shim.stdin.end();
+    await exited;
+    expect(hub.hosts.size).toBe(0);
+    // an unknown --client still works, as a plain MCP client
+    const { client } = await connectClient(home, repo, undefined, "future-client");
+    clients.push(client);
+    expect(await toolNames(client)).toContain("architect_mode");
+    expect([...hub.hosts.values()].length).toBe(1);
+  });
+
   it("a stage 3 shim (protocol 0.2) is told to update the plugin (stage 4 PD-405)", async () => {
     const reply = await new Promise<string>((resolve) => {
       const s = net.connect(hub.paths.socket, () => {
@@ -358,7 +412,7 @@ describe("shim autostart and stub", () => {
 function runHook(
   home: string,
   input: Record<string, unknown>,
-  client?: "codex",
+  client?: string,
 ): Promise<{ code: number | null; stdout: string; ms: number }> {
   const started = Date.now();
   return new Promise((resolve) => {
@@ -491,6 +545,56 @@ describe("worker questions over shim (stage 2)", () => {
     expect(log).toContain('"decision":"block"');
     expect(log).toContain('"why":"stop_hook_active"');
   });
+
+  for (const kind of ["zcode", "antigravity"] as const) {
+    it(`${kind}: tools after /architect on, the question through wait, the footer and the Stop hook (spec 2026-12-02)`, async () => {
+      // Antigravity starts its MCP server in the plugin folder: a session without a project
+      const cwd = kind === "antigravity" ? join(dir.path, "plugin") : repo;
+      mkdirSync(cwd, { recursive: true });
+      const { client, listChanged } = await connectClient(home, cwd, undefined, kind);
+      clients.push(client);
+      expect(await toolNames(client)).toEqual(["architect_mode"]);
+      const refused = await client.callTool({
+        name: "start",
+        arguments: { task: "x", repo, base_branch: "main" },
+      });
+      expect(refused.isError).toBe(true);
+      const { taskId, w } = await startAsk(client);
+      expect(await until(() => listChanged.length > 0)).toBe(true);
+      expect(w).toMatchObject({
+        status: "needs_input",
+        question: { question: "Which storage should sessions use?" },
+      });
+      const st = await client.callTool({
+        name: "status",
+        arguments: kind === "antigravity" ? { repo } : {},
+      });
+      expect(pending(st)).toEqual([`ожидают ответа: ${taskId} (1 вопрос) — ответьте через send`]);
+      if (kind === "antigravity") expect(parse(st).tasks[0].repo).toBeTruthy();
+      const input =
+        kind === "antigravity"
+          ? { cwd: repo, conversationId: "c1", workspacePaths: [repo], continuationActive: false }
+          : { cwd: repo, session_id: "z1", stop_hook_active: false };
+      const blocked = JSON.parse((await runHook(home, input, kind)).stdout);
+      expect(blocked.decision).toBe(kind === "antigravity" ? "continue" : "block");
+      expect(blocked.reason).toContain(`${taskId}: Which storage should sessions use?`);
+      expect((await runHook(home, input, kind)).stdout).toBe("");
+      expect(
+        parse(
+          await client.callTool({ name: "send", arguments: { task_id: taskId, message: "B" } }),
+        ),
+      ).toMatchObject({ status: "running" });
+      let done = parse(
+        await client.callTool({ name: "wait", arguments: { task_id: taskId, timeout: 60 } }),
+      );
+      for (let i = 0; i < 5 && done.status !== "done"; i++) {
+        done = parse(
+          await client.callTool({ name: "wait", arguments: { task_id: taskId, timeout: 60 } }),
+        );
+      }
+      expect(done.status).toBe("done");
+    });
+  }
 
   it("the hook does not block with mode off, or when the hub is down, and stays fast (FR-110)", {
     timeout: 15_000,

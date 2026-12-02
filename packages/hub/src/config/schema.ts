@@ -1,3 +1,4 @@
+import { CLIENT_KINDS, type ClientKind } from "@pi-hub/protocol";
 import { z } from "zod";
 import { findPreset } from "../router/system-one/presets.js";
 
@@ -122,7 +123,7 @@ export const HubConfig = z
         disconnect_grace_seconds: z.number().int().nonnegative().default(60),
       })
       .prefault({}),
-    clients: z.partialRecord(z.enum(["claude-code", "codex", "mcp"]), ClientRule).default({}),
+    clients: z.partialRecord(z.enum(CLIENT_KINDS), ClientRule).default({}),
     orphan_after_minutes: z.number().default(30),
     notify_user_after_minutes: z.number().default(15),
     retention_days: z.number().default(30),
@@ -147,10 +148,7 @@ export const HubConfig = z
 export type HubConfig = z.infer<typeof HubConfig>;
 
 /** Per-client defaults (ADR-0006, ADR-0010); config.yaml `clients` overrides them. */
-export const CLIENT_DEFAULTS: Record<
-  "claude-code" | "codex" | "mcp",
-  z.infer<typeof ClientRule>
-> = {
+export const CLIENT_DEFAULTS: Record<ClientKind, z.infer<typeof ClientRule>> = {
   "claude-code": {
     tool_list: "dynamic",
     max_wait_sec: 1500,
@@ -160,6 +158,9 @@ export const CLIENT_DEFAULTS: Record<
   // Off on connect like every client (stage 3 D-207): the hub refuses calls until /architect on.
   codex: { tool_list: "static", max_wait_sec: 870, delegation_on_connect: false },
   mcp: { tool_list: "static", max_wait_sec: 50, delegation_on_connect: false },
+  // Both send list_changed (ADR-0015); the plugins set a 900 s call timeout, wait stays below it.
+  antigravity: { tool_list: "dynamic", max_wait_sec: 870, delegation_on_connect: false },
+  zcode: { tool_list: "dynamic", max_wait_sec: 870, delegation_on_connect: false },
 };
 
 /** `.pi-hub.toml` in a repository root. */

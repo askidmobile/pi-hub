@@ -1,7 +1,7 @@
 # Plan: Клиенты Antigravity и ZCode (мини-этап 4а)
 
 **Date:** 2026-12-02
-**Status:** 🔄 Фаза 0 из 5 выполнена
+**Status:** 🔄 Фазы 0–1 из 5 выполнены
 **Priority:** P1
 **Specification:** [docs/specs/2026-12-02-clients-antigravity-zcode.md](../specs/2026-12-02-clients-antigravity-zcode.md)
 
@@ -54,17 +54,17 @@ graph TD
 ### Протокол (`packages/protocol/src`)
 
 #### Files:
-- [ ] `status.ts` — `ClientKind` + `"antigravity" | "zcode"`; экспорт массива `CLIENT_KINDS` (единый источник для всех `z.enum`).
-- [ ] `hub-wire.ts` — `z.enum(CLIENT_KINDS)` в `HelloSchema` и `HookQuery`.
-- [ ] `tools.ts` — `StatusInput` + `repo?: string` (абсолютный путь); описание `status` упоминает `repo` одной фразой.
-- [ ] `version.ts` — `PROTOCOL_VERSION = "1.1.0"`, строка истории: «1.1: клиенты antigravity и zcode, `status.repo`».
+- [x] `status.ts` — `ClientKind` + `"antigravity" | "zcode"`; экспорт массива `CLIENT_KINDS` (единый источник для всех `z.enum`).
+- [x] `hub-wire.ts` — `z.enum(CLIENT_KINDS)` в `HelloSchema` и `HookQuery`.
+- [x] `tools.ts` — `StatusInput` + `repo?: string` (абсолютный путь); описание `status` упоминает `repo` одной фразой.
+- [x] `version.ts` — `PROTOCOL_VERSION = "1.1.0"`, строка истории: «1.1: клиенты antigravity и zcode, `status.repo`».
 
 ### Хаб (`packages/hub/src`)
 
 #### Files:
-- [ ] `transport/unix-server.ts` — до `HelloSchema.safeParse`: если `client` — строка не из `CLIENT_KINDS`, ответить `hello_reject` / `incompatible_protocol` с текстом «клиент <x> неизвестен хабу <версия>: update the hub» (FR-C02). То же для `hook_query` (хук пропускает ход).
-- [ ] `config/schema.ts` — `clients` по `CLIENT_KINDS`; `CLIENT_DEFAULTS.antigravity` и `.zcode`: `tool_list: "static"`, `delegation_on_connect: false`, `max_wait_sec` = таймаут плагина − 30 с (стартовое 870 при таймауте 900 с; уточняется фазой 0).
-- [ ] `facade/mcp-facade.ts`, `tasks/task-service.ts` — `status({ repo })`: доска проекта по `repo` (тот же поиск проекта, что в `start`), без `repo` — проект сессии; задачи сессии всегда с полем проекта (FR-C08, FR-C17).
+- [x] `transport/unix-server.ts` — до `HelloSchema.safeParse`: если `client` — строка не из `CLIENT_KINDS`, ответить `hello_reject` / `incompatible_protocol` с текстом «клиент <x> неизвестен хабу <версия>: update the hub» (FR-C02). То же для `hook_query` (хук пропускает ход).
+- [x] `config/schema.ts` — `clients` по `CLIENT_KINDS`; `CLIENT_DEFAULTS.antigravity` и `.zcode`: `tool_list: "static"`, `delegation_on_connect: false`, `max_wait_sec` = таймаут плагина − 30 с (стартовое 870 при таймауте 900 с; уточняется фазой 0).
+- [x] `facade/mcp-facade.ts`, `tasks/task-service.ts` — `status({ repo })`: доска проекта по `repo` (тот же поиск проекта, что в `start`), без `repo` — проект сессии; задачи сессии всегда с полем проекта (FR-C08, FR-C17).
 - [ ] `assets.ts` — `pluginTemplateDir(client)` для `zcode`, `antigravity`.
 - [ ] `cli/client-plugins.ts` (новый) — общий модуль для двух клиентов:
 
@@ -99,8 +99,8 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 
 ### Shim (`packages/shim/src`)
 
-- [ ] `mcp.ts`, `hook.ts` — тип `--client` из `CLIENT_KINDS`; неизвестное значение → `mcp` для сервера и пропуск хода для хука с записью в `hooks.log`.
-- [ ] `hook.ts` — если фаза 0 покажет другой формат ответа хука конца хода у Antigravity: вывод по клиенту (`formatHookReply(client, reason)`), логика решения не меняется.
+- [x] `mcp.ts`, `hook.ts` — тип `--client` из `CLIENT_KINDS`; неизвестное значение → `mcp` для сервера и пропуск хода для хука с записью в `hooks.log`.
+- [x] `hook.ts` — если фаза 0 покажет другой формат ответа хука конца хода у Antigravity: вывод по клиенту (`formatHookReply(client, reason)`), логика решения не меняется.
 
 ### Плагины (`plugins/`)
 
@@ -141,17 +141,23 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 - deviated: проверен и третий вариант Antigravity — Antigravity.app (2.0): поведение как у IDE (общий родитель, сервер в папке плагина).
 
 ### Phase 1: Протокол и хаб (estimate: 5 h)
-- [ ] [P] `CLIENT_KINDS`, `ClientKind`, `z.enum`, `StatusInput.repo`, `PROTOCOL_VERSION 1.1.0` → `packages/protocol/src/*`
-- [ ] [P] `CLIENT_DEFAULTS` и `clients` → `packages/hub/src/config/schema.ts`
-- [ ] Отказ «update the hub» для неизвестного клиента → `transport/unix-server.ts`
-- [ ] `status({ repo })` и доска по `repo` → `facade/mcp-facade.ts`, `tasks/task-service.ts`
-- [ ] Shim: неизвестный `--client` → `packages/shim/src/mcp.ts`, `hook.ts`
-- [ ] `formatHookReply(client)`: `continue` для Antigravity, `block` для остальных; разбор входа хука в camelCase (`conversationId`, `workspacePaths`, `continuationActive`) → `packages/shim/src/hook.ts` (PD-C08)
-- [ ] Ключ проекта в имени сокета shim (`run/<pid>-<hash>.sock`), хук ищет с ключом из своего `cwd` и без него; хаб при нескольких сессиях одного родителя выбирает по проекту `cwd` и открытому вопросу → `packages/shim/src/*`, `sessions/hook-resolver.ts` (PD-C09)
-- [ ] Shim не регистрирует сессию до `initialize` (ZCode запускает и бросает лишние процессы) — проверить и при необходимости исправить → `packages/shim/src/mcp.ts` (PD-C12)
-- [ ] `tool_list: "dynamic"` для обоих клиентов → `config/schema.ts` (PD-C10)
-- [ ] Тесты: умолчания новых клиентов; `hello` с `zcode`/`antigravity` принят; неизвестный клиент → `incompatible_protocol` с «update the hub»; `status` с `repo` чужого проекта и без `repo` у сессии без проекта; интеграционный тест на fake-worker: сессия `client = zcode` и `client = antigravity`, `start` до `/architect on` отклонён, после — `done`, вопрос доходит через `wait` и подвал
-- **Independent check:** `pnpm test && pnpm typecheck && pnpm lint` зелёные.
+- [x] [P] `CLIENT_KINDS`, `ClientKind`, `z.enum`, `StatusInput.repo`, `PROTOCOL_VERSION 1.1.0` → `packages/protocol/src/*`
+- [x] [P] `CLIENT_DEFAULTS` и `clients` → `packages/hub/src/config/schema.ts`
+- [x] Отказ «update the hub» для неизвестного клиента → `transport/unix-server.ts`
+- [x] `status({ repo })` и доска по `repo` → `facade/mcp-facade.ts`, `tasks/task-service.ts`
+- [x] Shim: неизвестный `--client` → `packages/shim/src/mcp.ts`, `hook.ts`
+- [x] `formatHookReply(client)`: `continue` для Antigravity, `block` для остальных; разбор входа хука в camelCase (`conversationId`, `workspacePaths`, `continuationActive`) → `packages/shim/src/hook.ts` (PD-C08)
+- [x] Ключ проекта в имени сокета shim (`run/<pid>-<hash>.sock`), хук ищет с ключом из своего `cwd` и без него; хаб при нескольких сессиях одного родителя выбирает по проекту `cwd` и открытому вопросу → `packages/shim/src/*`, `sessions/hook-resolver.ts` (PD-C09)
+- [x] Shim не регистрирует сессию до `initialize` (ZCode запускает и бросает лишние процессы) — проверить и при необходимости исправить → `packages/shim/src/mcp.ts` (PD-C12)
+- [x] `tool_list: "dynamic"` для обоих клиентов → `config/schema.ts` (PD-C10)
+- [x] Тесты: умолчания новых клиентов; `hello` с `zcode`/`antigravity` принят; неизвестный клиент → `incompatible_protocol` с «update the hub»; `status` с `repo` чужого проекта и без `repo` у сессии без проекта; интеграционный тест на fake-worker: сессия `client = zcode` и `client = antigravity`, `start` до `/architect on` отклонён, после — `done`, вопрос доходит через `wait` и подвал
+- **Independent check:** `pnpm test && pnpm typecheck && pnpm lint` зелёные (280 тестов, 2026-12-02).
+- deviated: при общем имени сокета второй shim не перехватывает его, а держит связь с владельцем (`hook_share`); пока оба живы, владелец отвечает хуку `ask_hub`, и хук спрашивает хаб. Когда владелец уходит, второй забирает имя. Файл-метка «общий» отвергнут: он никогда не снимается, и хук всё время шёл бы через хаб.
+- deviated: хук ищет `<pid>-<ключ>.sock`, затем `<pid>.sock`, затем единственный `<pid>-*.sock` (хук запущен вне проекта).
+- deviated: ключ проекта считается от реального пути (`realpath`): `cwd` хука и shim различаются по символьной ссылке (`/var` ↔ `/private/var`).
+- deviated: `StatusInput.scope` удалён — нигде не использовался и только тратил токены описания.
+- deviated: `@pi-hub/protocol/status` — отдельный экспорт для хука (без zod, как `/version`); в `vitest.config.ts` алиасы подпутей протокола.
+- deviated: shim ждёт первых байтов клиента до подключения к хабу (`initialize`), поэтому брошенные процессы ZCode не создают сессий; в заглушку байты возвращаются через `unshift`.
 
 ### Phase 2: Общие тексты плагинов (estimate: 4 h)
 - [ ] `plugins/_shared/*` из текущих текстов Claude Code и Codex (разница — блоками по клиенту)
@@ -192,23 +198,23 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 
 | Requirement | Phase | Tasks |
 |-------------|-------|-------|
-| FR-C01 | 1 | `CLIENT_KINDS`, `z.enum`, `PROTOCOL_VERSION 1.1.0`, `clients` в конфиге |
-| FR-C02 | 1 | Отказ «update the hub» в `unix-server.ts` |
-| FR-C03 | 1, 0 | `CLIENT_DEFAULTS`; потолок `wait` по таймауту из ADR-0015 |
+| FR-C01 ✅ | 1 | `CLIENT_KINDS`, `z.enum`, `PROTOCOL_VERSION 1.1.0`, `clients` в конфиге |
+| FR-C02 ✅ | 1 | Отказ «update the hub» в `unix-server.ts` |
+| FR-C03 ✅ | 1, 0 | `CLIENT_DEFAULTS`; потолок `wait` по таймауту из ADR-0015 |
 | FR-C04 | 3 | `plugins/zcode` |
 | FR-C05 | 4 | `plugins/antigravity` |
 | FR-C06 | 0, 3, 4, 5 | Проба хука; хуки плагинов; ручная приёмка трёх путей |
 | FR-C07 | 0, 5 | PID-цепочки в пробе; приёмка в CLI и приложении |
-| FR-C08 | 1, 3, 4 | `status.repo`; предупреждение `doctor` о сессии без проекта |
+| FR-C08 🔶 | 1, 3, 4 | `status.repo`; предупреждение `doctor` о сессии без проекта |
 | FR-C09 | 3, 4 | `detect`, `installPlugin`, флаги `init` |
 | FR-C10 | 3, 4 | `clientPluginChecks` |
 | FR-C11 | 5 | Прогон с удалённым хабом |
 | FR-C12 | 5 | README плагинов |
-| FR-C13 ✅ (проба) | 0, 1 | Проба `list_changed`; умолчание `tool_list` |
+| FR-C13 ✅ | 0, 1 | Проба `list_changed`; умолчание `tool_list` |
 | FR-C14 | 3, 4, 5 | `render` с абсолютными путями; проверка из Dock |
 | FR-C15 | 0, 3, 4 | Разовые шаги в ADR-0015; разрешения в плагинах; `doctor` |
 | FR-C16 | 2, 3 | `check-plugin-versions.mjs`; hash в `.pi-hub-build` |
-| FR-C17 | 1, 5 | `status` без `repo`; приёмка с двумя окнами |
+| FR-C17 🔶 | 1, 5 | `status` без `repo`; приёмка с двумя окнами |
 | FR-C18 🔶 | 0, 3 | `probe-client.ts`, `clients-tested.json`, `⚠` в `doctor` |
 | FR-C19 | 5 | Прогоны 3/3, правки `_shared` |
 | FR-C20 | 2 | `plugins/_shared`, `build-plugins.mjs --check` |
@@ -267,3 +273,4 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 
 | # | Description | Phase | Priority |
 |---|-------------|-------|----------|
+| TD-001 | Shim до 1.1 принимает `hook_share` нового shim за запрос хука: если у него в этот момент есть непоказанный вопрос, вопрос помечается показанным, хотя старшему не дошёл (остаётся строка «ожидают ответа»). Бывает только при обновлении, когда старый и новый shim одного агента и проекта живы одновременно | 1 | Low |

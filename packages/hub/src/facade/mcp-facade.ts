@@ -13,6 +13,7 @@ import {
   LocalHeadSchema,
   SendInput,
   StartInput,
+  StatusInput,
   TaskIdInput,
   TOOL_DESCRIPTIONS,
   UsageReportInput,
@@ -191,8 +192,8 @@ export function createSessionServer(
   reg("wait", WaitInput.shape, (args: WaitArgs, extra) =>
     waitWithProgress(deps.service, sessionId, args, rule, extra),
   );
-  reg("status", {}, async () => {
-    const project = deps.service.board(sessionId);
+  reg("status", StatusInput.shape, async (args: StatusArgs) => {
+    const project = await deps.service.board(sessionId, args.repo);
     return { tasks: deps.service.status(sessionId), ...(project.length ? { project } : {}) };
   });
   reg("result", TaskIdInput.shape, (args: TaskIdArgs) =>
@@ -220,6 +221,7 @@ export function createSessionServer(
 
 type StartArgs = z.infer<typeof StartInput>;
 type WaitArgs = z.infer<typeof WaitInput>;
+type StatusArgs = z.infer<typeof StatusInput>;
 type TaskIdArgs = z.infer<typeof TaskIdInput>;
 type SendArgs = z.infer<typeof SendInput>;
 type UsageArgs = z.infer<typeof UsageReportInput>;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ClientKind } from "./status.js";
+import { CLIENT_KINDS, type ClientKind } from "./status.js";
 
 /** First message from shim (or hook) to hub. */
 export interface Hello {
@@ -69,7 +69,7 @@ export const HookQuerySchema = z.object({
   type: z.literal("hook_query"),
   protocol_version: z.string(),
   event: z.literal("stop"),
-  client: z.enum(["claude-code", "codex", "mcp"]),
+  client: z.enum(CLIENT_KINDS),
   pid: z.number().int(),
   cwd: z.string(),
   stop_hook_active: z.boolean().optional(),
@@ -88,7 +88,7 @@ export type HookReply = z.infer<typeof HookReplySchema>;
 export const HelloSchema = z.object({
   type: z.literal("hello"),
   protocol_version: z.string(),
-  client: z.enum(["claude-code", "codex", "mcp"]),
+  client: z.enum(CLIENT_KINDS),
   client_session_id: z.string().optional(),
   parent_pid: z.number().int(),
   pid: z.number().int(),

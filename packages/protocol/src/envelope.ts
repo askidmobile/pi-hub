@@ -45,6 +45,8 @@ export interface TaskSummaryRow {
   cost_usd: number;
   minutes: number;
   created_at: string;
+  /** Repository of the task, for a session without a project (spec FR-C17). */
+  repo?: string;
 }
 
 /**

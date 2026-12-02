@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,3 +31,14 @@ export const FAKE_WORKER = fileURLToPath(
 export const FIXTURE_SUCCESS = fileURLToPath(
   new URL("./fixtures/pi-session-success.jsonl", import.meta.url),
 );
+
+/** The hook socket of a shim whose agent is this test process: `run/<pid>[-<project key>].sock`. */
+export function shimSocketPath(home: string): string {
+  const run = join(home, "run");
+  const name = existsSync(run)
+    ? readdirSync(run).find(
+        (f) => /^\d+(-[0-9a-f]{8})?\.sock$/.test(f) && f.startsWith(`${process.pid}`),
+      )
+    : undefined;
+  return join(run, name ?? `${process.pid}.sock`);
+}

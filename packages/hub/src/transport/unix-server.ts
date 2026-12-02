@@ -4,6 +4,7 @@ import {
   HelloSchema,
   type HookQuery,
   HookQuerySchema,
+  isClientKind,
   isCompatible,
   PROTOCOL_VERSION,
 } from "@pi-hub/protocol";
@@ -62,6 +63,7 @@ async function answerHook(
 ): Promise<void> {
   const parsed = HookQuerySchema.safeParse(raw);
   let reply: { block: boolean; reason?: string } = { block: false };
+  if (!parsed.success) logger.warn({ issues: parsed.error.issues }, "bad hook query: pass");
   if (parsed.success && onHook && isCompatible(parsed.data.protocol_version, PROTOCOL_VERSION)) {
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -109,6 +111,17 @@ function handle(
       const raw = JSON.parse(line) as { type?: unknown };
       if (raw && typeof raw === "object" && raw.type === "hook_query") {
         await answerHook(socket, raw, onHook, logger);
+        return;
+      }
+      const client = (raw as { client?: unknown }).client;
+      if (typeof client === "string" && !isClientKind(client)) {
+        // A newer plugin for a client this hub does not know yet (spec FR-C02).
+        writeLine(socket, {
+          type: "hello_reject",
+          reason: "incompatible_protocol",
+          message: `client ${client} is not known to hub ${PROTOCOL_VERSION}: update the hub`,
+        });
+        socket.end();
         return;
       }
       const parsed = HelloSchema.safeParse(raw);

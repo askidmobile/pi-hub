@@ -11,7 +11,8 @@ const run = promisify(execFile);
  * PD-107/PD-110). The hook runs as `claude -> sh -> pi-hub-shim hook stop`, and the MCP shim
  * of the same session is a child of the same `claude`: the hub walks up from the hook's PID
  * until it meets the `parent_pid` of a known session. Fallback: the only connected session of
- * that client in the hook's project.
+ * that client in the hook's project. Apps (Antigravity, ZCode.app) run every session's shim
+ * under one process: then the hook's project and the open question pick one (ADR-0015 decision 5).
  */
 export const MAX_ANCESTORS = 10;
 
@@ -40,7 +41,7 @@ export function ancestors(pid: number, table: Map<number, number>, max = MAX_ANC
 }
 
 export type HookResolution =
-  | { session: SeniorSessionRow; via: "ancestors" | "project" }
+  | { session: SeniorSessionRow; via: "ancestors" | "shared" | "project" }
   | { session: null; reason: string };
 
 export class HookResolver {
@@ -56,10 +57,11 @@ export class HookResolver {
     const byPid = this.repos
       .sessionsByParentPids(chain, q.client)
       .filter((s) => this.isConnected(s.id));
-    // Nearest ancestor wins; among sessions of one agent process, the most recent.
+    // Nearest ancestor wins.
     for (const pid of chain) {
-      const s = byPid.find((x) => x.parent_pid === pid);
-      if (s) return { session: s, via: "ancestors" };
+      const here = byPid.filter((x) => x.parent_pid === pid);
+      if (here.length === 1 && here[0]) return { session: here[0], via: "ancestors" };
+      if (here.length > 1) return this.pickShared(here, q.cwd);
     }
     const root = await gitTopLevel(q.cwd);
     if (!root) return { session: null, reason: "сессия хука не определена: cwd вне git" };
@@ -71,6 +73,34 @@ export class HookResolver {
     return {
       session: null,
       reason: `сессия хука не определена (${live.length} подключённых сессий проекта)`,
+    };
+  }
+
+  /**
+   * Several live sessions under one agent process: a session of the hook's project if it is the
+   * only one; otherwise the only candidate (same project, or without a project like Antigravity)
+   * with a question of that project the hook has not shown yet. Anything else is ambiguous:
+   * pass, the question still reaches the senior through the footer.
+   */
+  private async pickShared(here: SeniorSessionRow[], cwd: string): Promise<HookResolution> {
+    const root = await gitTopLevel(cwd);
+    const projectId = root ? projectIdFor(root) : null;
+    const same = projectId ? here.filter((s) => s.project_id === projectId) : [];
+    if (same.length === 1 && same[0]) return { session: same[0], via: "shared" };
+    const candidates = same.length ? same : here.filter((s) => !s.project_id);
+    const waiting = candidates.filter((s) =>
+      this.repos
+        .openQuestionsForSession(s.id)
+        .some(
+          (x) =>
+            !x.hook_delivered_at &&
+            (!projectId || this.repos.getTask(x.task_id)?.project_id === projectId),
+        ),
+    );
+    if (waiting.length === 1 && waiting[0]) return { session: waiting[0], via: "shared" };
+    return {
+      session: null,
+      reason: `сессия хука не определена: ${here.length} сессий у одного процесса, с вопросом ${waiting.length}`,
     };
   }
 }

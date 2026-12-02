@@ -39,4 +39,10 @@ export type QualityStatus = "PASS" | "FAIL" | "SKIPPED";
 export type Role = string; // roles are configured (design, analysis, code, review, docs, ...)
 export type RoutedBy = "architect" | "rules" | "system_one" | "escalation";
 export type DelegationMode = "on" | "off";
-export type ClientKind = "claude-code" | "codex" | "mcp";
+/** Senior clients the hub knows (antigravity and zcode — spec 2026-12-02, protocol 1.1). */
+export const CLIENT_KINDS = ["claude-code", "codex", "mcp", "antigravity", "zcode"] as const;
+export type ClientKind = (typeof CLIENT_KINDS)[number];
+
+export function isClientKind(v: unknown): v is ClientKind {
+  return typeof v === "string" && (CLIENT_KINDS as readonly string[]).includes(v);
+}

@@ -19,7 +19,7 @@ import { ModelSelectionError } from "../router/model-resolver.js";
 import { RoleRouter, type RouteResult, UNAVAILABLE } from "../router/role-router.js";
 import { HttpSystemOne } from "../router/system-one/adapter.js";
 import { type AdoptResult, Ownership } from "../sessions/ownership.js";
-import type { TaskPatch, TaskRow } from "../storage/repos.js";
+import { projectIdFor, type TaskPatch, type TaskRow } from "../storage/repos.js";
 import { gitTopLevel } from "../workspaces/repo.js";
 import { boardRows, ownerlessLine, startLine } from "./board.js";
 import { buildEnvelope, costLine, summaryRow } from "./envelope.js";
@@ -344,13 +344,29 @@ export class TaskService extends EventEmitter<TaskServiceEvents> {
     return buildUsageReport(this.deps.repos, { scope, period, filter });
   }
 
+  /** A session without a project sees each task's repository (spec FR-C17). */
   status(sessionId: string): TaskSummaryRow[] {
-    return this.deps.repos.listTasksByOwner(sessionId).map(summaryRow);
+    const tasks = this.deps.repos.listTasksByOwner(sessionId);
+    if (this.deps.repos.getSession(sessionId)?.project_id) return tasks.map(summaryRow);
+    return tasks.map((t) => {
+      const repo = this.deps.repos.getProject(t.project_id)?.repo_root;
+      return { ...summaryRow(t), ...(repo ? { repo } : {}) };
+    });
   }
 
-  /** Other sessions' tasks of the session's project (stage 4 FR-301). */
-  board(sessionId: string): TaskBoardRow[] {
-    const projectId = this.deps.repos.getSession(sessionId)?.project_id;
+  /**
+   * Other sessions' tasks of the session's project (stage 4 FR-301), or of `repo`'s project:
+   * a session without a project names it per call (spec D-C12). A relay session's paths are on
+   * the senior's machine, so it always uses its own project.
+   */
+  async board(sessionId: string, repo?: string): Promise<TaskBoardRow[]> {
+    const session = this.deps.repos.getSession(sessionId);
+    let projectId = session?.project_id ?? null;
+    if (repo && session?.relay !== 1) {
+      const root = await gitTopLevel(resolve(repo));
+      if (!root) throw new HubError("not_a_repo", `${repo} не git-репозиторий`);
+      projectId = projectIdFor(root);
+    }
     return projectId ? boardRows(this.deps.repos.boardForProject(projectId), sessionId) : [];
   }
 
