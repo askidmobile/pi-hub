@@ -22,6 +22,8 @@ export const BOARD_ACTIVE: ReadonlySet<TaskStatus> = new Set([
 ]);
 
 const ownerGone = (t: BoardTaskRow) => t.owner_disconnected_at !== null;
+/** A finished task whose worktree holds uncommitted changes: unfinished work (ADR-0016). */
+const leftWork = (t: BoardTaskRow) => t.worktree_dirty === 1 && !BOARD_ACTIVE.has(t.status);
 
 function recentlyFinished(t: BoardTaskRow, now: number): boolean {
   if (t.status !== "done" && t.status !== "failed") return false;
@@ -30,13 +32,16 @@ function recentlyFinished(t: BoardTaskRow, now: number): boolean {
 }
 
 /**
- * Tasks a disconnected session left behind that need a new owner (FR-304): unfinished ones only.
- * A finished task needs no owner — its result is open to the project (`result`, FR-302) and stays
- * on the board for a day.
+ * Tasks a disconnected session left behind that need a new owner (FR-304): unfinished ones and
+ * finished ones with uncommitted changes in the worktree. A clean finished task needs no owner —
+ * its result is open to the project (`result`, FR-302) and stays on the board for a day.
  */
 export function ownerless(rows: readonly BoardTaskRow[], sessionId: string) {
   return rows.filter(
-    (t) => t.owner_session_id !== sessionId && ownerGone(t) && BOARD_ACTIVE.has(t.status),
+    (t) =>
+      t.owner_session_id !== sessionId &&
+      ownerGone(t) &&
+      (BOARD_ACTIVE.has(t.status) || leftWork(t)),
   );
 }
 
@@ -51,7 +56,7 @@ export function boardRows(
     .filter(
       (t) =>
         t.owner_session_id !== sessionId &&
-        (BOARD_ACTIVE.has(t.status) || (ownerGone(t) && recentlyFinished(t, now))),
+        (BOARD_ACTIVE.has(t.status) || (ownerGone(t) && (recentlyFinished(t, now) || leftWork(t)))),
     )
     .slice(0, limit)
     .map((t) => ({
@@ -87,9 +92,15 @@ export function startLine(rows: readonly BoardTaskRow[], sessionId: string): str
   return head + parts.join("; ");
 }
 
-/** «задачи без владельца: t_0102, t_0105 — забрать через adopt», at most 300 bytes. */
+/**
+ * «задачи без владельца: t_0102, t_0105 (правки не закоммичены) — забрать через adopt», at most
+ * 300 bytes.
+ */
 export function ownerlessLine(rows: readonly BoardTaskRow[], sessionId: string): string | null {
-  const ids = ownerless(rows, sessionId).map((t) => t.id);
+  // finished work left uncommitted is named so: the senior must not lose it (ADR-0016)
+  const ids = ownerless(rows, sessionId).map((t) =>
+    leftWork(t) ? `${t.id} (правки не закоммичены)` : t.id,
+  );
   if (!ids.length) return null;
   const head = "задачи без владельца: ";
   const tail = " — забрать через adopt";

@@ -79,7 +79,7 @@ describe("migrations", () => {
       `INSERT INTO steps (task_id, seq, model, provider, cost, cost_source, created_at)
        VALUES (?, 1, 'm', 'p', 0.25, 'pi_event', '2026-11-26T00:00:00Z')`,
     ).run(t.id);
-    expect(migrate(db)).toEqual([4, 5, 6]);
+    expect(migrate(db)).toEqual([4, 5, 6, 7]);
     const step = db.prepare("SELECT * FROM steps WHERE task_id = ?").get(t.id) as {
       cost: number;
       cost_source: string;
@@ -137,7 +137,7 @@ describe("migrations", () => {
       `INSERT INTO steps (task_id, seq, model, provider, cost, cost_source, created_at)
        VALUES (?, 1, 'glm-5.3-flash', '9router', 0.1, 'pi_event', '2026-11-27T10:01:00Z')`,
     ).run(done.id);
-    expect(migrate(db)).toEqual([5, 6]);
+    expect(migrate(db)).toEqual([5, 6, 7]);
     expect(repos.modelRuns(done.id)).toEqual([
       {
         task_id: done.id,
@@ -182,7 +182,7 @@ describe("migrations", () => {
       routed_by: "rules",
       route_reason: "default role",
     });
-    expect(migrate(db)).toEqual([6]);
+    expect(migrate(db)).toEqual([6, 7]);
     const after = repos.getSession(s.id);
     expect(after?.disconnected_at).toMatch(/^\d{4}-\d{2}-\d{2}T.+Z$/);
     expect(after).toMatchObject({ token_hash: null, relay: 0 });
@@ -192,6 +192,7 @@ describe("migrations", () => {
       status_before_orphan: null,
       queue_reason: null,
       pushed_remote: null,
+      worktree_dirty: 0,
     });
     expect(() =>
       db.prepare("UPDATE tasks SET status_before_orphan = 'running' WHERE id = ?").run(t.id),

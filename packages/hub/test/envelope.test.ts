@@ -38,6 +38,7 @@ const task: TaskRow = {
   status_before_orphan: null,
   queue_reason: null,
   pushed_remote: null,
+  worktree_dirty: 0,
 };
 
 const usage = {

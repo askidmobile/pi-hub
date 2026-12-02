@@ -50,6 +50,31 @@ describe("worktree sweep of finished tasks (ADR-0016 addendum)", () => {
     expect(await h.service.sweepWorktrees(later)).toEqual([{ task_id: a.id, reason: "finished" }]);
     expect(existsSync(a.path)).toBe(false);
     expect(existsSync(b.path)).toBe(true);
+    expect(h.repos.getTask(b.id)?.worktree_dirty).toBe(1);
+    // a merge does not remove it either
+    git(h.repo, "merge", "-q", "--no-edit", `pi/${b.id}`);
+    expect(await h.service.sweepWorktrees(later)).toEqual([]);
+    expect(existsSync(b.path)).toBe(true);
+  });
+
+  it("a dirty task without an owner stays on the board and in the adopt line until committed", async () => {
+    const t = await finished();
+    writeFileSync(join(t.path, "draft.txt"), "not committed\n");
+    const later = Date.now() + FINISHED_VISIBLE_MS + 60_000;
+    await h.service.sweepWorktrees(later);
+    const owner = h.sessionId;
+    h.repos.markDisconnected(owner, new Date(later - 1).toISOString());
+    const other = await connect(h);
+    expect(h.service.ownerlessFooter(other, later)).toBe(
+      `задачи без владельца: ${t.id} (правки не закоммичены) — забрать через adopt`,
+    );
+    expect((await h.service.board(other)).map((r) => r.task_id)).toEqual([t.id]);
+
+    // the changes get committed: the task is clean, leaves the board and its worktree goes
+    git(t.path, "add", "-A");
+    git(t.path, "commit", "-q", "-m", "draft");
+    expect(await h.service.sweepWorktrees(later)).toEqual([{ task_id: t.id, reason: "finished" }]);
+    expect(h.repos.getTask(t.id)?.worktree_dirty).toBe(0);
   });
 
   it("after the worktree was removed by hand, result reads the branch and a resume reuses it", async () => {

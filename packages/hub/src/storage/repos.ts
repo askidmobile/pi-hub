@@ -78,6 +78,8 @@ export interface TaskRow {
   queue_reason: string | null;
   /** `origin <branch>` the branch was pushed to by a remote hub (FR-310). */
   pushed_remote: string | null;
+  /** 1: a finished task's worktree holds uncommitted changes (worktree sweep, ADR-0016). */
+  worktree_dirty: number;
 }
 
 /**
@@ -256,6 +258,7 @@ const TASK_PATCHABLE = new Set<keyof TaskPatch>([
   "status_before_orphan",
   "queue_reason",
   "pushed_remote",
+  "worktree_dirty",
 ]);
 
 /** Deterministic project id: the same repository always maps to the same row. */
