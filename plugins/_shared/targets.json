@@ -1,0 +1,31 @@
+{
+  "claude-code": {
+    "dir": "claude-code",
+    "manifest": ".claude-plugin/plugin.json",
+    "files": {
+      "skills/architect/SKILL.md": "skills/architect/SKILL.md",
+      "commands/architect.md": "commands/architect.md",
+      "commands/connect.md": "commands/connect.md",
+      "commands/workers.md": "commands/workers.md"
+    },
+    "vars": {
+      "SKILL_NAME": "architect",
+      "SKILL_DESCRIPTION": "Use ONLY after the user turned on pi-hub architect mode (/architect on). Delegate code to Pi workers.",
+      "QUESTION_TOOL": "your question tool (AskUserQuestion)"
+    }
+  },
+  "codex": {
+    "dir": "codex",
+    "files": {
+      "skills/architect/SKILL.md": "skills/architect/SKILL.md",
+      "commands/architect.md": "prompts/architect.md",
+      "commands/connect.md": "prompts/connect.md",
+      "commands/workers.md": "prompts/workers.md"
+    },
+    "vars": {
+      "SKILL_NAME": "pi-hub-architect",
+      "SKILL_DESCRIPTION": "pi-hub delegation (MCP tools start/wait/send of the pi-hub server). Use ONLY after the user turned on pi-hub architect mode (/architect on) or asks to delegate to pi-hub workers or to connect a project to pi-hub.",
+      "QUESTION_TOOL": "the Codex question form (request_user_input)"
+    }
+  }
+}

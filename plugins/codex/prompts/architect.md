@@ -1,5 +1,4 @@
 ---
-
 description: Turn pi-hub architect (delegation) mode on or off.
 argument-hint: on|off
 ---

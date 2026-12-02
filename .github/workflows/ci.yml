@@ -25,6 +25,22 @@ jobs:
           printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > /tmp/pr.txt
           bash scripts/check-attribution.sh --text /tmp/pr.txt
 
+  plugins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Plugin texts are built from plugins/_shared
+        run: node scripts/build-plugins.mjs --check
+      - name: Changed plugins raise their version
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+        run: node scripts/check-plugin-versions.mjs
+
   build:
     runs-on: ubuntu-latest
     steps:

@@ -1,7 +1,7 @@
 # Plan: Клиенты Antigravity и ZCode (мини-этап 4а)
 
 **Date:** 2026-12-02
-**Status:** 🔄 Фазы 0–1 из 5 выполнены
+**Status:** 🔄 Фазы 0–2 из 5 выполнены
 **Priority:** P1
 **Specification:** [docs/specs/2026-12-02-clients-antigravity-zcode.md](../specs/2026-12-02-clients-antigravity-zcode.md)
 
@@ -104,11 +104,11 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 
 ### Плагины (`plugins/`)
 
-- [ ] `plugins/_shared/` — источник текстов: `architect-skill.md`, `commands/{architect,workers,connect}.md`, `rule.md` с подстановками `{{QUESTION_TOOL}}`, `{{CLIENT_NAME}}`, `{{SHELL_NOTE}}` и блоками по клиенту.
-- [ ] `scripts/build-plugins.mjs` — собирает тексты в `plugins/{claude-code,codex,zcode,antigravity}`; `--check` — сравнивает и падает при расхождении (CI) (FR-C20).
+- [x] `plugins/_shared/` — источник текстов: `architect-skill.md`, `commands/{architect,workers,connect}.md`, `rule.md` с подстановками `{{QUESTION_TOOL}}`, `{{CLIENT_NAME}}`, `{{SHELL_NOTE}}` и блоками по клиенту.
+- [x] `scripts/build-plugins.mjs` — собирает тексты в `plugins/{claude-code,codex,zcode,antigravity}`; `--check` — сравнивает и падает при расхождении (CI) (FR-C20).
 - [ ] `plugins/zcode/` — `.zcode-plugin/plugin.json` (`name: pi-hub`, `version`), `.mcp.json` (`command: {{NODE}}`, `args: [{{SHIM}}, --client, zcode]`, `env.PI_HUB_PROJECT_DIR: ${CLAUDE_PROJECT_DIR}`, `timeoutMs`, разрешение инструментов, если ZCode его читает из плагина), `hooks/hooks.json` (Stop: `{{NODE}} {{SHIM}} hook stop --client zcode`, `timeoutMs: 2000`), `commands/`, `skills/architect/SKILL.md`, `README.md` (ограничение 3 продолжений подряд) (FR-C04).
 - [ ] `plugins/antigravity/` — `plugin.json`, `mcp_config.json` (`pi-hub`: `command`, `args`, `timeoutSeconds`), `hooks.json` (событие конца хода по итогам фазы 0), `rules/pi-hub.md` (`trigger: model_decision`), `skills/{architect,workers,connect}/SKILL.md` (команды Antigravity — скилы, вызываемые `/<имя>`), разрешение `mcp(pi-hub/*)`, `README.md` (FR-C05).
-- [ ] Версии манифестов: `scripts/check-plugin-versions.mjs` — если в PR изменены файлы `plugins/<клиент>/`, а `version` манифеста нет → ошибка (FR-C16). Шаг в CI.
+- [x] Версии манифестов: `scripts/check-plugin-versions.mjs` — если в PR изменены файлы `plugins/<клиент>/`, а `version` манифеста нет → ошибка (FR-C16). Шаг в CI.
 
 ### Скрипт проверок клиентов (FR-C18)
 
@@ -160,11 +160,14 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 - deviated: shim ждёт первых байтов клиента до подключения к хабу (`initialize`), поэтому брошенные процессы ZCode не создают сессий; в заглушку байты возвращаются через `unshift`.
 
 ### Phase 2: Общие тексты плагинов (estimate: 4 h)
-- [ ] `plugins/_shared/*` из текущих текстов Claude Code и Codex (разница — блоками по клиенту)
-- [ ] `scripts/build-plugins.mjs` и `pnpm build:plugins`, `--check` в CI → `.github/workflows/ci.yml`
-- [ ] Пересобранные `plugins/claude-code`, `plugins/codex` совпадают по смыслу с текущими (дифф — только форматирование); версия плагина Claude Code повышается, если файлы изменились
-- [ ] `scripts/check-plugin-versions.mjs` в CI
-- **Independent check:** `node scripts/build-plugins.mjs --check` зелёный; ручная правка собранного файла роняет проверку.
+- [x] `plugins/_shared/*` из текущих текстов Claude Code и Codex (разница — блоками по клиенту)
+- [x] `scripts/build-plugins.mjs` и `pnpm build:plugins`, `--check` в CI → `.github/workflows/ci.yml`
+- [x] Пересобранные `plugins/claude-code`, `plugins/codex` совпадают по смыслу с текущими (дифф — только форматирование); версия плагина Claude Code повышается, если файлы изменились
+- [x] `scripts/check-plugin-versions.mjs` в CI
+- **Independent check:** `node scripts/build-plugins.mjs --check` зелёный; ручная правка собранного файла роняет проверку (проверено 2026-12-02).
+- deviated: переменные — `SKILL_NAME`, `SKILL_DESCRIPTION`, `QUESTION_TOOL` в `plugins/_shared/targets.json`; остальные различия — блоки `{{#client …}}`. `rule.md` и `{{CLIENT_NAME}}`/`{{SHELL_NOTE}}` появятся с плагином Antigravity (фаза 4), когда будет что подставлять.
+- deviated: сборка совпала с текущими файлами байт в байт, кроме лишней пустой строки после `---` в `plugins/codex/prompts/architect.md` (убрана). Версия плагина Claude Code не менялась — его файлы не изменились.
+- deviated: манифест для проверки версий указан в `targets.json`; Codex манифеста не имеет и пропускается. Проверка сравнивает базу с рабочим деревом, поэтому работает и локально (`pnpm check:plugins`). В CI — отдельная задача `plugins`.
 
 ### Phase 3: Плагин ZCode (estimate: 6 h)
 - [ ] Шаблон `plugins/zcode/*` (собирается из `_shared`)
@@ -213,11 +216,11 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 | FR-C13 ✅ | 0, 1 | Проба `list_changed`; умолчание `tool_list` |
 | FR-C14 | 3, 4, 5 | `render` с абсолютными путями; проверка из Dock |
 | FR-C15 | 0, 3, 4 | Разовые шаги в ADR-0015; разрешения в плагинах; `doctor` |
-| FR-C16 | 2, 3 | `check-plugin-versions.mjs`; hash в `.pi-hub-build` |
+| FR-C16 🔶 | 2, 3 | `check-plugin-versions.mjs`; hash в `.pi-hub-build` |
 | FR-C17 🔶 | 1, 5 | `status` без `repo`; приёмка с двумя окнами |
 | FR-C18 🔶 | 0, 3 | `probe-client.ts`, `clients-tested.json`, `⚠` в `doctor` |
 | FR-C19 | 5 | Прогоны 3/3, правки `_shared` |
-| FR-C20 | 2 | `plugins/_shared`, `build-plugins.mjs --check` |
+| FR-C20 ✅ | 2 | `plugins/_shared`, `build-plugins.mjs --check` |
 
 ## Complexity & principle deviations
 
