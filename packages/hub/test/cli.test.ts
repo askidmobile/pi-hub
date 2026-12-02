@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findInPath, piVersionCheck, runDoctor } from "../src/cli/doctor.js";
+import { findInPath, legacyWorktreesChecks, piVersionCheck, runDoctor } from "../src/cli/doctor.js";
 import { applyInit, connectPlugin, findAppClaude, renderConfig } from "../src/cli/init.js";
 import { formatTasks, listTasks } from "../src/cli/status.js";
 import { migrate, openDatabase } from "../src/storage/db.js";
@@ -223,6 +223,21 @@ describe("pi-hub doctor", () => {
     expect(piVersionCheck("2.0.0", "1.6.1").level).toBe("fail");
     expect(piVersionCheck("1.5.0", "1.6.1").level).toBe("warn");
     expect(piVersionCheck("1.6.1", "1.6.1").level).toBe("ok");
+  });
+
+  it("reports worktrees left in the hub home by tasks made before ADR-0016", () => {
+    const d = tempDir();
+    try {
+      const legacy = join(d.path, "worktrees");
+      expect(legacyWorktreesChecks(legacy)).toEqual([]);
+      mkdirSync(join(legacy, "p_x", "t_0001"), { recursive: true });
+      mkdirSync(join(legacy, "p_x", "t_0002"));
+      const [check] = legacyWorktreesChecks(legacy);
+      expect(check?.level).toBe("ok");
+      expect(check?.detail).toContain("осталось 2");
+    } finally {
+      d.cleanup();
+    }
   });
 
   it("fails when Pi does not see the default model", async () => {

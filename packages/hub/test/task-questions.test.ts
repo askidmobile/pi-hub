@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MERGED_BRANCH_WARNING } from "../src/tasks/task-service.js";
@@ -153,6 +153,19 @@ describe("TaskService questions (fake worker)", () => {
     expect(log).toContain('"command":"switch_session"');
     const env = await h.service.result(h.sessionId, s.task_id);
     expect(env.warnings).toContain(MERGED_BRANCH_WARNING);
+  });
+
+  it("rework of a task made before ADR-0016 keeps its worktree in ~/.pi-hub/worktrees", async () => {
+    const s = await start(h);
+    expect((await waitFor(s.task_id)).status).toBe("done");
+    const legacy = join(dir.path, "legacy-home", "worktrees", "p_x", s.task_id);
+    mkdirSync(join(legacy, ".."), { recursive: true });
+    git(h.repo, "worktree", "move", h.repos.getTask(s.task_id)?.worktree_path as string, legacy);
+    h.repos.updateTask(s.task_id, { worktree_path: legacy, model: "fake/empty-diff" });
+    await h.service.send(h.sessionId, s.task_id, "also update the README");
+    expect((await waitFor(s.task_id)).status).toBe("done");
+    expect(h.repos.getTask(s.task_id)?.worktree_path).toBe(legacy);
+    expect(existsSync(join(h.repo, ".pi-hub", "worktrees", s.task_id))).toBe(false);
   });
 
   it("a waiting task does not hold a worker slot (PD-101)", async () => {

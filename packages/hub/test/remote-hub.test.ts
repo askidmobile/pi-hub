@@ -191,7 +191,8 @@ describe("remote hub through ssh (stage 4 scenario 4)", () => {
     const env = parse(await c.callTool({ name: "result", arguments: { task_id: s.task_id } }));
     expect(env.branch).toBe(`pi/${s.task_id}`);
     expect(env.pushed_to).toBe(bare);
-    // worktree on the build-box; the branch reached the shared remote
+    // worktree in the build-box clone (hub machine path); the branch reached the shared remote
+    expect(existsSync(join(buildbox, ".pi-hub", "worktrees", s.task_id, ".git"))).toBe(true);
     expect(git(bare, "rev-parse", `pi/${s.task_id}`)).toBe(
       git(buildbox, "rev-parse", `pi/${s.task_id}`),
     );

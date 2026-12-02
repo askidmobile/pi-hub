@@ -14,7 +14,11 @@ export interface HubPaths {
   lock: string;
   logsDir: string;
   hubLog: string;
-  worktreesDir: string;
+  /**
+   * Where worktrees lived before ADR-0016. New ones go to `<repo>/.pi-hub/worktrees`; tasks
+   * created earlier keep their stored path, `doctor` reports what is left here.
+   */
+  legacyWorktreesDir: string;
   sessionsDir: string;
   promptsDir: string;
   /** Manual model prices, USD per 1M tokens (stage 2 FR-116, plan PD-109). */
@@ -51,7 +55,7 @@ export function resolveHubPaths(
     lock: join(home, "hub.lock"),
     logsDir,
     hubLog: join(logsDir, "hub.log"),
-    worktreesDir: join(home, "worktrees"),
+    legacyWorktreesDir: join(home, "worktrees"),
     sessionsDir: join(home, "sessions"),
     promptsDir: join(home, "prompts"),
     prices: join(home, "prices.yaml"),

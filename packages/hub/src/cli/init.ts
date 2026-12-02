@@ -87,13 +87,7 @@ export function applyInit(answers: InitAnswers, env: NodeJS.ProcessEnv = process
   const paths = resolveHubPaths(env);
   const actions: InitAction[] = [];
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  for (const dir of [
-    paths.piAgentDir,
-    paths.logsDir,
-    paths.worktreesDir,
-    paths.sessionsDir,
-    paths.promptsDir,
-  ]) {
+  for (const dir of [paths.piAgentDir, paths.logsDir, paths.sessionsDir, paths.promptsDir]) {
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       actions.push({ file: dir, action: "created" });

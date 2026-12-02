@@ -49,10 +49,9 @@ describe("worker smoke (fake worker)", () => {
       routed_by: "architect",
       route_reason: "test",
     });
-    const wm = new WorkspaceManager(join(dir.path, "wt"), new GitLock());
+    const wm = new WorkspaceManager(new GitLock());
     const ws = await wm.create({
       taskId: task.id,
-      projectId: project.id,
       repoRoot: repo,
       baseBranch: "main",
     });

@@ -7,6 +7,7 @@ import { ATTRIBUTION_PATTERN, findAttribution } from "../src/workspaces/attribut
 import { GitLock } from "../src/workspaces/git.js";
 import {
   BaseBranchNotFoundError,
+  EXCLUDE_LINE,
   errorExcerpt,
   WorkspaceManager,
 } from "../src/workspaces/workspace-manager.js";
@@ -24,14 +25,13 @@ describe("WorkspaceManager", () => {
     repo = join(dir.path, "repo");
     mkdirSync(repo);
     initRepo(repo);
-    wm = new WorkspaceManager(join(dir.path, "wt"), new GitLock());
+    wm = new WorkspaceManager(new GitLock());
   });
   afterEach(() => dir.cleanup());
 
   it("creates a worktree on pi/<task_id> from the base and reuses it on resume", async () => {
     const ws = await wm.create({
       taskId: "t_0001",
-      projectId: "p_x",
       repoRoot: repo,
       baseBranch: "main",
     });
@@ -40,17 +40,64 @@ describe("WorkspaceManager", () => {
     expect(ws.baseCommit).toBe(git(repo, "rev-parse", "main"));
     const again = await wm.create({
       taskId: "t_0001",
-      projectId: "p_x",
       repoRoot: repo,
       baseBranch: "main",
     });
     expect(again.path).toBe(ws.path);
   });
 
+  it("puts the worktree in <repo>/.pi-hub/worktrees and keeps the main tree clean (ADR-0016)", async () => {
+    const ws = await wm.create({ taskId: "t_0001", repoRoot: repo, baseBranch: "main" });
+    expect(ws.path).toBe(join(repo, ".pi-hub", "worktrees", "t_0001"));
+    expect(git(repo, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(await wm.staleBaseReasons(repo, "main")).toEqual([]);
+    const excludeFile = join(repo, ".git", "info", "exclude");
+    await wm.create({ taskId: "t_0002", repoRoot: repo, baseBranch: "main" });
+    await wm.createBaselineWorktree(repo, ws.baseCommit);
+    const lines = readFileSync(excludeFile, "utf8").split("\n");
+    expect(lines.filter((l) => l === EXCLUDE_LINE)).toHaveLength(1);
+    // `.pi-hub.toml` at the root is project config and stays visible to git.
+    writeFileSync(join(repo, ".pi-hub.toml"), "");
+    expect(git(repo, "status", "--porcelain")).toBe("?? .pi-hub.toml");
+  });
+
+  it("writes nothing to info/exclude when .gitignore already ignores .pi-hub/", async () => {
+    writeFileSync(join(repo, ".gitignore"), ".pi-hub/\n");
+    git(repo, "add", ".gitignore");
+    git(repo, "commit", "-q", "-m", "ignore hub data");
+    const excludeFile = join(repo, ".git", "info", "exclude");
+    const before = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
+    await wm.create({ taskId: "t_0001", repoRoot: repo, baseBranch: "main" });
+    expect(existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "").toBe(before);
+    expect(git(repo, "status", "--porcelain", "--untracked-files=all")).toBe("");
+  });
+
+  it("keeps using a worktree made before ADR-0016 outside the repository", async () => {
+    const legacy = join(dir.path, "home", "worktrees", "p_x", "t_0007");
+    mkdirSync(join(dir.path, "home", "worktrees", "p_x"), { recursive: true });
+    git(repo, "worktree", "add", "-q", "-b", "pi/t_0007", legacy, "main");
+    const ws = await wm.create({
+      taskId: "t_0007",
+      repoRoot: repo,
+      existingPath: legacy,
+      baseBranch: "main",
+    });
+    expect(ws.path).toBe(legacy);
+    expect(existsSync(join(repo, ".pi-hub", "worktrees", "t_0007"))).toBe(false);
+    // A stored path that is gone falls back to the new location.
+    const fresh = await wm.create({
+      taskId: "t_0008",
+      repoRoot: repo,
+      existingPath: join(dir.path, "home", "worktrees", "p_x", "t_0008"),
+      baseBranch: "main",
+    });
+    expect(fresh.path).toBe(join(repo, ".pi-hub", "worktrees", "t_0008"));
+  });
+
   it("serializes concurrent worktree creation in one repository (FR-028)", async () => {
     const all = await Promise.all(
       ["t_0001", "t_0002", "t_0003"].map((taskId) =>
-        wm.create({ taskId, projectId: "p_x", repoRoot: repo, baseBranch: "main" }),
+        wm.create({ taskId, repoRoot: repo, baseBranch: "main" }),
       ),
     );
     expect(new Set(all.map((w) => w.branch)).size).toBe(3);
@@ -59,14 +106,13 @@ describe("WorkspaceManager", () => {
 
   it("rejects an unknown base branch", async () => {
     await expect(
-      wm.create({ taskId: "t_0009", projectId: "p_x", repoRoot: repo, baseBranch: "nope" }),
+      wm.create({ taskId: "t_0009", repoRoot: repo, baseBranch: "nope" }),
     ).rejects.toBeInstanceOf(BaseBranchNotFoundError);
   });
 
   it("runs setup and reports the first error lines on failure (FR-024)", async () => {
     const ws = await wm.create({
       taskId: "t_0001",
-      projectId: "p_x",
       repoRoot: repo,
       baseBranch: "main",
     });
@@ -95,7 +141,6 @@ describe("WorkspaceManager", () => {
   it("auto-commits leftovers, lists changed files and finds AI attribution (FR-016)", async () => {
     const ws = await wm.create({
       taskId: "t_0001",
-      projectId: "p_x",
       repoRoot: repo,
       baseBranch: "main",
     });

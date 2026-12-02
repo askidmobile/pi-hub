@@ -120,7 +120,7 @@ export async function startDaemon(env: NodeJS.ProcessEnv = process.env): Promise
       config,
       paths,
       secrets: secrets.values,
-      wm: new WorkspaceManager(paths.worktreesDir, new GitLock()),
+      wm: new WorkspaceManager(new GitLock()),
       accounting: new Accounting(
         repos,
         new PriceBook(paths.prices, (e) =>

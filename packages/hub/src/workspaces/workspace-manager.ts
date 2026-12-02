@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { findAttribution } from "./attribution.js";
 import { GitError, GitLock, git } from "./git.js";
 
@@ -9,7 +9,20 @@ import { GitError, GitLock, git } from "./git.js";
  * git worktree + branch `pi/<task_id>` per task (spec FR-010), setup command (FR-024),
  * auto-commit and attribution check (FR-016), stale-base detection (FR-029).
  * Every operation that writes to the shared repository goes through GitLock (FR-028).
+ *
+ * Worktrees live inside the repository they belong to, in `<repo>/.pi-hub/worktrees/<task_id>`
+ * (ADR-0016): task data stays next to the project. The hub keeps `.pi-hub/` out of git through
+ * the repository's `info/exclude`, so the main working tree stays clean without a commit.
  */
+
+/** Directory of hub data inside a repository; ignored by git via `info/exclude`. */
+export const REPO_HUB_DIR = ".pi-hub";
+/** Exclude line the hub writes: `.pi-hub/` at the repository root only. */
+export const EXCLUDE_LINE = `/${REPO_HUB_DIR}/`;
+
+export function worktreesDirOf(repoRoot: string): string {
+  return join(repoRoot, REPO_HUB_DIR, "worktrees");
+}
 
 export interface Workspace {
   path: string;
@@ -62,13 +75,30 @@ export function branchFor(taskId: string): string {
 }
 
 export class WorkspaceManager {
-  constructor(
-    private readonly worktreesDir: string,
-    private readonly lock: GitLock = new GitLock(),
-  ) {}
+  constructor(private readonly lock: GitLock = new GitLock()) {}
 
-  worktreePath(projectId: string, taskId: string): string {
-    return join(this.worktreesDir, projectId, taskId);
+  worktreePath(repoRoot: string, taskId: string): string {
+    return join(worktreesDirOf(repoRoot), taskId);
+  }
+
+  /**
+   * Makes git ignore `<repo>/.pi-hub/` through `info/exclude` (shared by all worktrees of the
+   * repository). Nothing is written when git already ignores it, e.g. via `.gitignore`.
+   * Call under the repository lock.
+   */
+  async ensureExcluded(repoRoot: string): Promise<void> {
+    const probe = `${REPO_HUB_DIR}/worktrees/`;
+    const ignored = await git(repoRoot, ["check-ignore", "-q", "--no-index", probe]).then(
+      () => true,
+      () => false,
+    );
+    if (ignored) return;
+    const rel = await git(repoRoot, ["rev-parse", "--git-path", "info/exclude"]);
+    const file = isAbsolute(rel) ? rel : join(repoRoot, rel);
+    const current = existsSync(file) ? readFileSync(file, "utf8") : "";
+    mkdirSync(dirname(file), { recursive: true });
+    const sep = current && !current.endsWith("\n") ? "\n" : "";
+    appendFileSync(file, `${sep}# pi-hub worktrees\n${EXCLUDE_LINE}\n`);
   }
 
   async resolveCommit(repoRoot: string, ref: string): Promise<string | null> {
@@ -79,27 +109,33 @@ export class WorkspaceManager {
     }
   }
 
-  /** Creates (or reuses, on resume) the worktree for a task. */
+  /**
+   * Creates (or reuses, on resume) the worktree for a task. `existingPath` is the path stored
+   * for the task: a worktree made before ADR-0016 in `~/.pi-hub/worktrees` keeps being used.
+   */
   async create(input: {
     taskId: string;
-    projectId: string;
     repoRoot: string;
+    existingPath?: string | null | undefined;
     baseBranch: string;
     /** A commit fixed at `start` (remote session: the laptop's commit, stage 4 FR-312). */
     baseCommit?: string | null | undefined;
   }): Promise<Workspace> {
     const branch = branchFor(input.taskId);
-    const path = this.worktreePath(input.projectId, input.taskId);
     const baseCommit = await this.resolveCommit(
       input.repoRoot,
       input.baseCommit ?? input.baseBranch,
     );
     if (!baseCommit) throw new BaseBranchNotFoundError(input.repoRoot, input.baseBranch);
+    if (input.existingPath && existsSync(join(input.existingPath, ".git")))
+      return { path: input.existingPath, branch, baseCommit };
+    const path = this.worktreePath(input.repoRoot, input.taskId);
     if (existsSync(join(path, ".git"))) return { path, branch, baseCommit };
-    mkdirSync(dirname(path), { recursive: true });
-    await this.lock.run(input.repoRoot, () =>
-      git(input.repoRoot, ["worktree", "add", "-q", "-b", branch, path, baseCommit]),
-    );
+    await this.lock.run(input.repoRoot, async () => {
+      await this.ensureExcluded(input.repoRoot);
+      mkdirSync(dirname(path), { recursive: true });
+      await git(input.repoRoot, ["worktree", "add", "-q", "-b", branch, path, baseCommit]);
+    });
     return { path, branch, baseCommit };
   }
 
@@ -187,20 +223,16 @@ export class WorkspaceManager {
   }
 
   /** A detached worktree on `commit` for the base quality check (plan PD-106). */
-  async createBaselineWorktree(
-    repoRoot: string,
-    projectId: string,
-    commit: string,
-  ): Promise<string> {
+  async createBaselineWorktree(repoRoot: string, commit: string): Promise<string> {
     const path = join(
-      this.worktreesDir,
-      projectId,
+      worktreesDirOf(repoRoot),
       `_base-${commit.slice(0, 12)}-${randomUUID().slice(0, 8)}`,
     );
-    mkdirSync(dirname(path), { recursive: true });
-    await this.lock.run(repoRoot, () =>
-      git(repoRoot, ["worktree", "add", "-q", "--detach", path, commit]),
-    );
+    await this.lock.run(repoRoot, async () => {
+      await this.ensureExcluded(repoRoot);
+      mkdirSync(dirname(path), { recursive: true });
+      await git(repoRoot, ["worktree", "add", "-q", "--detach", path, commit]);
+    });
     return path;
   }
 

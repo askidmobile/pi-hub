@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HubError } from "../src/errors.js";
@@ -40,6 +40,11 @@ describe("TaskService (fake worker)", () => {
     expect(env.usage.cost_usd).toBeCloseTo(0.001);
     expect(existsSync(env.log_path)).toBe(true);
     expect(JSON.stringify(env).length).toBeLessThan(2048);
+    // ADR-0016: the worktree lives in the repository, git does not see it
+    expect(h.repos.getTask(s.task_id)?.worktree_path).toBe(
+      join(realpathSync(h.repo), ".pi-hub", "worktrees", s.task_id),
+    );
+    expect(git(h.repo, "status", "--porcelain", "--untracked-files=all")).toBe("");
     git(h.repo, "merge", "-q", "--no-edit", "pi/t_0001");
     expect(readFileSync(join(h.repo, "hello.txt"), "utf8")).toBe("hello from pi-hub\n");
   });

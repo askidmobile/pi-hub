@@ -220,6 +220,8 @@ typecheck = "pnpm typecheck"
 timeout_minutes = 15
 ```
 
+Worktree задач лежат в самом проекте, в `.pi-hub/worktrees/<task_id>`. Хаб добавляет `/.pi-hub/` в `.git/info/exclude` (локальный игнор, коммитить нечего), поэтому `git status` остаётся чистым; если `.gitignore` уже игнорирует `.pi-hub/`, хаб ничего не пишет. Почистить — `git worktree remove <путь>` или удалить `.pi-hub/worktrees` и выполнить `git worktree prune`. Инструменты, которые не читают git-игнор (biome без `vcs.useIgnoreFile`, vitest с шаблонами по умолчанию), увидят эти копии: исключите `.pi-hub` в их настройках. Подробности — [ADR-0016](docs/adr/0016-worktrees-in-repo.md).
+
 Демон читает конфиг хаба при старте: после изменения перезапустите его (`pkill -f 'pi-hub serve'`, shim поднимет новый).
 
 ## Безопасность

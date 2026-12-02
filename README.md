@@ -220,6 +220,8 @@ typecheck = "pnpm typecheck"
 timeout_minutes = 15
 ```
 
+Task worktrees live in the project itself, in `.pi-hub/worktrees/<task_id>`. The hub adds `/.pi-hub/` to `.git/info/exclude` (a local ignore file, nothing to commit), so `git status` stays clean; if `.gitignore` already ignores `.pi-hub/`, nothing is written. To clean up, run `git worktree remove <path>`, or delete `.pi-hub/worktrees` and run `git worktree prune`. Tools that do not read git ignores (biome without `vcs.useIgnoreFile`, vitest with default globs) will see these copies: exclude `.pi-hub` in their config. Details: [ADR-0016](docs/adr/0016-worktrees-in-repo.md).
+
 The daemon reads the hub config at start: after a change restart it (`pkill -f 'pi-hub serve'`, the shim will start a new one).
 
 ## Security

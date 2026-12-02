@@ -77,7 +77,7 @@ export function makeHarness(
     config,
     paths,
     secrets: {},
-    wm: new WorkspaceManager(paths.worktreesDir, new GitLock()),
+    wm: new WorkspaceManager(new GitLock()),
     accounting: new Accounting(repos, opts.prices),
     logger,
     ...(opts.router ? { router: opts.router } : {}),

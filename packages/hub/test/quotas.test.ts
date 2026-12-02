@@ -186,7 +186,7 @@ describe("build_lock: machine (FR-321)", () => {
     const db = openDatabase(join(dir.path, `${buildLock}.db`));
     migrate(db);
     const repos = new Repos(db);
-    const wm = new WorkspaceManager(join(dir.path, `wt-${buildLock}`), new GitLock());
+    const wm = new WorkspaceManager(new GitLock());
     const gate = new QualityGate({
       wm,
       repos,

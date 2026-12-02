@@ -20,6 +20,8 @@ running/planning/checking/needs_input ─► interrupted (рестарт хаб�
 активный без владельца > orphan_after_minutes ─► orphaned ─► adopt
 ```
 
+Worktree задачи — `<корень репозитория>/.pi-hub/worktrees/<task_id>` (ADR-0016), путь хранится в `tasks.worktree_path`. Продолжение (`send`, `switch_session`) берёт сохранённый путь, поэтому задачи, созданные до ADR-0016 в `~/.pi-hub/worktrees`, работают на месте. `cancel` worktree не удаляет; убрать данные задач — `git worktree remove <путь>` или удалить `.pi-hub/worktrees` и выполнить `git worktree prune`.
+
 `done` значит «готово к слиянию», но не необратимо: `send` возвращает задачу на доработку в той же сессии Pi и ветке, с новой финализацией и проверкой; `attempt` растёт. Если ветка уже слита, `send` предупреждает «ветка уже слита: новые коммиты нужно слить заново».
 
 ## Доставка вопроса (этап 2)

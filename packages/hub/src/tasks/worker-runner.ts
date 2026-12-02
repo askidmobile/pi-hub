@@ -531,8 +531,8 @@ export class WorkerRun {
     try {
       const ws = await deps.wm.create({
         taskId: task.id,
-        projectId: project.id,
         repoRoot: project.repo_root,
+        existingPath: task.worktree_path,
         baseBranch: task.base_branch ?? "HEAD",
         baseCommit: task.base_commit,
       });

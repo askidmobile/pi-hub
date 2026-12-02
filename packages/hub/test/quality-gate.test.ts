@@ -56,7 +56,7 @@ describe("QualityGate", () => {
     migrate(db);
     repos = new Repos(db);
     projectId = repos.upsertProject(repo, null).id;
-    wm = new WorkspaceManager(join(dir.path, "wt"), new GitLock());
+    wm = new WorkspaceManager(new GitLock());
   });
   afterEach(() => dir.cleanup());
 

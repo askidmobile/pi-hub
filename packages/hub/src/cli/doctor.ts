@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -23,7 +23,8 @@ import { findInPath } from "./which.js";
  * `pi-hub doctor` (spec FR-031): config, provider key, pinned Pi version, worker extension,
  * Pi sees the default model (RPC `get_available_models`, no model call), price source of the
  * role models and the Stop hook (stage 2 FR-128), role and chain models Pi does not list
- * (stage 3 FR-201), smart router, Codex, git, shim, daemon.
+ * (stage 3 FR-201), smart router, Codex, git, worktrees left in the hub home (ADR-0016), shim,
+ * daemon.
  * The same checks are the last step of `pi-hub init`.
  */
 const run = promisify(execFile);
@@ -155,6 +156,7 @@ export async function runDoctor(
   } catch (e) {
     checks.push(fail("git", (e as Error).message));
   }
+  checks.push(...legacyWorktreesChecks(paths.legacyWorktreesDir));
 
   const shim = findInPath("pi-hub-shim", env.PATH);
   checks.push(
@@ -469,6 +471,29 @@ function socketAlive(path: string): Promise<boolean> {
 }
 
 const MARK: Record<CheckLevel, string> = { ok: "✓", warn: "!", fail: "✗" };
+
+/**
+ * Worktrees of tasks created before ADR-0016 stay in `~/.pi-hub/worktrees` and keep working;
+ * new ones go to `<repo>/.pi-hub/worktrees`. Reports what is left so the user can clean it up.
+ */
+export function legacyWorktreesChecks(dir: string): Check[] {
+  let count = 0;
+  try {
+    for (const project of readdirSync(dir, { withFileTypes: true })) {
+      if (project.isDirectory()) count += readdirSync(join(dir, project.name)).length;
+    }
+  } catch {
+    return [];
+  }
+  if (!count) return [];
+  return [
+    ok(
+      "worktree",
+      `новые — в <репозиторий>/.pi-hub/worktrees; в ${dir} осталось ${count} от прежних задач: ` +
+        "они работают, после слияния удалите (git worktree remove <путь>)",
+    ),
+  ];
+}
 
 export function formatChecks(checks: Check[]): string {
   return checks.map((c) => `${MARK[c.level]} ${c.name}: ${c.detail}`).join("\n");

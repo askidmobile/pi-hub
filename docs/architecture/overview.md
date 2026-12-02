@@ -35,7 +35,7 @@
 | `facade/`     | экземпляр MCP `Server` на соединение; список инструментов по режиму; подвал ответа (вопросы, бюджет)  | MCP SDK               |
 | `sessions/`   | старшие сессии, владение, машина статусов, сироты, восстановление после рестарта, квоты процессов     | storage               |
 | `pi-rpc/`     | запуск Pi, JSONL-кадрирование, события → журнал + учёт, Extension UI → вопросы                        | Pi `RpcClient` / типы |
-| `workspaces/` | `git worktree add -b pi/<task_id>`, список изменений, проверка конфликтов (`git merge-tree`), очистка | git CLI               |
+| `workspaces/` | `git worktree add -b pi/<task_id>` в `<repo>/.pi-hub/worktrees/` (ADR-0016), список изменений, проверка конфликтов (`git merge-tree`), очистка | git CLI               |
 | `quality/`    | тесты/линтер/типы из `.pi-hub.toml`, блокировка сборки на проект, вердикт PASS/FAIL/SKIPPED           | —                     |
 | `router/`     | роль → модель, System One, эскалация, «липкая» смена модели                                           | `system-one/` адаптер |
 | `accounting/` | запись `steps`, цены, бюджеты 80/100 %, строка стоимости, `usage_report`                              | storage               |
@@ -49,7 +49,7 @@
 
 1. Старший вызывает `start`. Фасад проверяет режим (`off` → отказ), права токена, бюджет и квоты.
 2. Роутер выбирает роль и модель; решение пишется в `tasks.routed_by/route_reason`.
-3. Менеджер worktree создаёт ветку `pi/<task_id>` от `base_branch`.
+3. Менеджер worktree создаёт ветку `pi/<task_id>` от `base_branch` и worktree `<repo>/.pi-hub/worktrees/<task_id>`; `.pi-hub/` скрыт от git через `.git/info/exclude` (ADR-0016).
 4. RPC-клиент запускает Pi с моделью, `--session-dir` хаба и расширением pi-hub; отправляет промпт воркера.
 5. События Pi пишутся в `logs/<task_id>.jsonl`; `message_end.usage` → `steps`.
 6. Вопрос воркера (`ask`) → `extension_ui_request` → System One решает: консультант или старший → статус `needs_input`, ожидающий `wait` возвращается.

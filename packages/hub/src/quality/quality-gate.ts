@@ -129,11 +129,7 @@ export class QualityGate {
     const missing = commands.filter(([name]) => !known.has(name));
     if (missing.length) {
       await this.projectLock.run(this.lockKey(input.projectId), async () => {
-        const path = await wm.createBaselineWorktree(
-          input.repoRoot,
-          input.projectId,
-          input.baseCommit,
-        );
+        const path = await wm.createBaselineWorktree(input.repoRoot, input.baseCommit);
         try {
           const env = allowlistedEnv();
           const timeout = this.timeoutMs(input.project);
