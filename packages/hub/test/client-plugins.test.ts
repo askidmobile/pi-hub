@@ -2,11 +2,14 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  AGY_MCP_RULE,
+  ANTIGRAVITY,
   BUILD_FILE,
   buildHash,
   clientPluginChecks,
   type Exec,
   installPlugin,
+  parseAgyList,
   parseZcodeList,
   render,
   testedVersionCheck,
@@ -237,5 +240,141 @@ describe("ZCode plugin", () => {
     expect(testedVersionCheck(ZCODE, "zcode-app-cli 3.17.0", tested)).toBe(null);
     expect(testedVersionCheck(ZCODE, "zcode-app-cli 4.0.0", tested)?.level).toBe("warn");
     expect(testedVersionCheck(ZCODE, "x", join(dir.path, "missing.json"))).toBe(null);
+  });
+});
+
+describe("Antigravity plugin", () => {
+  let dir: ReturnType<typeof tempDir>;
+  let home: string;
+  let agyHome: string;
+  let node: string;
+  let shim: string;
+  beforeEach(() => {
+    dir = tempDir("pihub-ag-");
+    home = join(dir.path, "h");
+    agyHome = join(dir.path, "agy");
+    node = join(dir.path, "it's node", "node"); // a quote must survive sh -c
+    shim = join(dir.path, "shim", "index.js");
+    for (const f of [node, shim]) {
+      mkdirSync(join(f, ".."), { recursive: true });
+      writeFileSync(f, "");
+    }
+  });
+  afterEach(() => dir.cleanup());
+  const env = (exec?: Exec) => ({ hubHome: home, agyHome, node, shim, ...(exec ? { exec } : {}) });
+  const agyList = (path: string) =>
+    JSON.stringify([
+      { name: "chemistry", enabled: true, version: "1.0.3", path: "/x/plugins/chemistry" },
+      { name: "pi-hub", enabled: true, version: "0.1.0", path, skills: ["architect"] },
+    ]);
+
+  it("render: MCP server with the long timeout, the Stop hook quoted for sh -c, rule and skills", () => {
+    const r = render(ANTIGRAVITY, env());
+    expect(r.dir).toBe(join(home, "plugins", "antigravity"));
+    const mcp = JSON.parse(readFileSync(join(r.dir, "mcp_config.json"), "utf8"));
+    expect(mcp.mcpServers["pi-hub"]).toEqual({
+      command: node,
+      args: [shim, "--client", "antigravity"],
+      timeoutSeconds: 900,
+    });
+    const hooks = JSON.parse(readFileSync(join(r.dir, "hooks.json"), "utf8"));
+    const cmd = hooks["pi-hub"].Stop[0].command as string;
+    expect(cmd).toBe(`'${node.replace("'", "'\\''")}' '${shim}' hook stop --client antigravity`);
+    expect(Object.keys(hooks["pi-hub"])).toEqual(["Stop"]); // no PreToolUse: "{}" means deny
+    expect(readFileSync(join(r.dir, "rules", "pi-hub.md"), "utf8")).toMatch(
+      /^---\ntrigger: model_decision\n/,
+    );
+    expect(readFileSync(join(r.dir, "skills", "architect", "SKILL.md"), "utf8")).toContain(
+      "`pi-hub_pi-hub` MCP server",
+    );
+    // no marketplace for Antigravity
+    expect(existsSync(join(home, "plugins", "marketplace.json"))).toBe(false);
+  });
+
+  it("installs with agy, adds the MCP permission rule once; a moved node reinstalls", async () => {
+    mkdirSync(agyHome, { recursive: true });
+    writeFileSync(
+      join(agyHome, "settings.json"),
+      JSON.stringify({ model: "m", permissions: { allow: ["shell(git *)"] } }),
+    );
+    const cache = join(dir.path, "gemini", "plugins", "pi-hub");
+    let installed = false;
+    const calls: string[] = [];
+    const exec: Exec = async (_bin, args) => {
+      calls.push(args.join(" "));
+      if (args[1] === "list") return { code: 0, out: installed ? agyList(cache) : "[]" };
+      if (args[1] === "install") {
+        rmSync(cache, { recursive: true, force: true });
+        cpSync(args[2] as string, cache, { recursive: true });
+        installed = true;
+      }
+      return { code: 0, out: "ok" };
+    };
+    const built = join(home, "plugins", "antigravity");
+    const first = await installPlugin(ANTIGRAVITY, env(exec));
+    expect(first.action).toBe("created");
+    expect(calls).toEqual([
+      "plugin list --json",
+      `plugin validate --strict ${built}`,
+      `plugin install ${built}`,
+    ]);
+    expect(first.enabled).toEqual([join(agyHome, "settings.json")]);
+    const cfg = JSON.parse(readFileSync(join(agyHome, "settings.json"), "utf8"));
+    expect(cfg).toEqual({ model: "m", permissions: { allow: ["shell(git *)", AGY_MCP_RULE] } });
+    expect(existsSync(join(agyHome, "settings.json.bak"))).toBe(true);
+
+    calls.splice(0);
+    expect(await installPlugin(ANTIGRAVITY, env(exec))).toMatchObject({
+      action: "kept",
+      enabled: [],
+    });
+    expect(calls).toEqual(["plugin list --json"]);
+
+    const moved = join(dir.path, "node2");
+    writeFileSync(moved, "");
+    calls.splice(0);
+    expect((await installPlugin(ANTIGRAVITY, { ...env(exec), node: moved })).action).toBe(
+      "updated",
+    );
+    expect(calls).toContain("plugin uninstall pi-hub");
+  });
+
+  it("no settings file: it is created with only the rule", async () => {
+    const exec: Exec = async (_bin, args) => ({ code: 0, out: args[1] === "list" ? "[]" : "ok" });
+    await installPlugin(ANTIGRAVITY, env(exec));
+    expect(JSON.parse(readFileSync(join(agyHome, "settings.json"), "utf8"))).toEqual({
+      permissions: { allow: [AGY_MCP_RULE] },
+    });
+  });
+
+  it("parses agy plugin list --json and doctor warns about a missing rule", async () => {
+    expect(parseAgyList(ANTIGRAVITY, "[]")).toEqual({ present: false });
+    expect(parseAgyList(ANTIGRAVITY, "oops").error).toMatch(/не разобран/);
+    const built = render(ANTIGRAVITY, env());
+    const exec: Exec = async (_bin, args) =>
+      args[0] === "--version" ? { code: 0, out: "1.5.22" } : { code: 0, out: agyList(built.dir) };
+    const tested = join(dir.path, "t.json");
+    writeFileSync(tested, JSON.stringify([{ client: "antigravity", version: "1.5.21" }]));
+    const detected = { bin: "/bin/agy" };
+    const checks = await clientPluginChecks(
+      ANTIGRAVITY,
+      { ...env(exec), testedFile: tested },
+      detected,
+    );
+    expect(checks[0]).toMatchObject({
+      level: "ok",
+      detail: expect.stringContaining("без проекта"),
+    });
+    expect(checks).toContainEqual(
+      expect.objectContaining({ level: "warn", detail: expect.stringContaining(AGY_MCP_RULE) }),
+    );
+    mkdirSync(agyHome, { recursive: true });
+    writeFileSync(
+      join(agyHome, "settings.json"),
+      JSON.stringify({ permissions: { allow: [AGY_MCP_RULE] } }),
+    );
+    expect(
+      await clientPluginChecks(ANTIGRAVITY, { ...env(exec), testedFile: tested }, detected),
+    ).toHaveLength(1);
   });
 });

@@ -1,7 +1,7 @@
 # Plan: Клиенты Antigravity и ZCode (мини-этап 4а)
 
 **Date:** 2026-12-02
-**Status:** 🔄 Фазы 0–3 из 5 выполнены
+**Status:** 🔄 Фазы 0–4 из 5 выполнены
 **Priority:** P1
 **Specification:** [docs/specs/2026-12-02-clients-antigravity-zcode.md](../specs/2026-12-02-clients-antigravity-zcode.md)
 
@@ -184,12 +184,20 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 - инцидент: первый прогон тестов вызвал настоящий `zcode` из `pi-hub init` в `cli.test.ts` и поставил плагин из временной папки на машине автора. Откатано (плагин и маркетплейс удалены, `config.json` восстановлен из `.bak`, совпадавшего с ним без ключа pi-hub); тесты `init` теперь передают `--no-zcode` (TD-002).
 
 ### Phase 4: Плагин Antigravity (estimate: 6 h)
-- [ ] Шаблон `plugins/antigravity/*` по итогам ADR-0015 (событие хука, формат ответа, `timeoutSeconds`, разрешение)
-- [ ] `ClientPluginSpec` для `antigravity`, `--no-antigravity` → `cli/client-plugins.ts`, `cli/main.ts`
-- [ ] Правило `mcp(pi-hub_pi-hub/*)` в `permissions.allow` файла `~/.gemini/antigravity-cli/settings.json`, копия `.bak` (PD-C11); в плагине нет PreToolUse-хука (ответ `{}` — отказ)
-- [ ] `doctor`: `clientPluginChecks(antigravity)`
-- [ ] Тесты как в фазе 3 на фикстурах `agy plugin list --json`
+- [x] Шаблон `plugins/antigravity/*` по итогам ADR-0015 (событие хука, формат ответа, `timeoutSeconds`, разрешение)
+- [x] `ClientPluginSpec` для `antigravity`, `--no-antigravity` → `cli/client-plugins.ts`, `cli/main.ts`
+- [x] Правило `mcp(pi-hub_pi-hub/*)` в `permissions.allow` файла `~/.gemini/antigravity-cli/settings.json`, копия `.bak` (PD-C11); в плагине нет PreToolUse-хука (ответ `{}` — отказ)
+- [x] `doctor`: `clientPluginChecks(antigravity)`
+- [x] Тесты как в фазе 3 на фикстурах `agy plugin list --json`
 - **Independent check:** `pi-hub init --yes` ставит плагин, `agy plugin validate --strict ~/.pi-hub/plugins/antigravity` проходит, `pi-hub doctor` — `✓ Antigravity`.
+- deviated: правило агента лежит в `rules/pi-hub.md` (`trigger: model_decision`), а команды `/architect`, `/workers`, `/connect` — скилы `skills/<имя>/SKILL.md` с описанием «Only when the user types /…»: команд у плагинов Antigravity нет. Всё собирается из `plugins/_shared` (цель `antigravity` в `targets.json`).
+- deviated: в `targets.json` добавлена переменная `MCP_SERVER` (`pi-hub` / `pi-hub_pi-hub`); блоки `{{#client …}}` могут быть вложенными (сборщик раскрывает сначала внутренние).
+- deviated: в `hooks.json` команда — строка оболочки, поэтому шаблон использует `{{NODE_SH}}`/`{{SHIM_SH}}` (пути в одинарных кавычках); в `.json` подстановки экранируются для JSON.
+- deviated: `agy plugin validate --strict` советует логотип (`assets/logo.svg`) — это замечание, не ошибка; логотип не добавлен.
+- deviated: `doctor` для Antigravity пишет «сессия без проекта: repo в start и status» в строке ✓ (ADR-0015 решение 6), а без правила `mcp(pi-hub_pi-hub/*)` — предупреждение.
+- deviated: `cli.test.ts` запускает CLI с PATH без клиентских CLI машины (`node` — ссылкой во временной папке): финальный `doctor` больше не вызывает настоящие `agy`/`zcode` (было ≈5 с и тайм-аут теста). Шаг к TD-002.
+- проверено: собранный во временную папку плагин проходит `agy plugin validate --strict` (skills 3, rules 1, hooks 1, mcpServers 1). Установка на машину автора — с его согласия.
+- замечание: `mcp-e2e.test.ts` «hook … stays fast (FR-110)» падает при загрузке машины (load ≈30, сторонний `rustc`) — 104–206 мс против 100; падает так же на HEAD, к фазе не относится.
 
 ### Phase 5: Приёмка, модели клиентов, документы (estimate: 8 h)
 - [ ] Ручной сценарий спеки 1 в `zcode` и ZCode.app (из Dock), сценарий 2 в `agy` и Antigravity IDE (из Dock, два окна с разными проектами), сценарий 3 (`doctor` при отсутствующем плагине, старой версии, остановленном хабе)
@@ -210,7 +218,7 @@ installedState(spec) -> { present, version, hash, nodeOk, shimOk } // из list 
 | FR-C02 ✅ | 1 | Отказ «update the hub» в `unix-server.ts` |
 | FR-C03 ✅ | 1, 0 | `CLIENT_DEFAULTS`; потолок `wait` по таймауту из ADR-0015 |
 | FR-C04 ✅ | 3 | `plugins/zcode` |
-| FR-C05 | 4 | `plugins/antigravity` |
+| FR-C05 ✅ | 4 | `plugins/antigravity` |
 | FR-C06 | 0, 3, 4, 5 | Проба хука; хуки плагинов; ручная приёмка трёх путей |
 | FR-C07 | 0, 5 | PID-цепочки в пробе; приёмка в CLI и приложении |
 | FR-C08 🔶 | 1, 3, 4 | `status.repo`; предупреждение `doctor` о сессии без проекта |

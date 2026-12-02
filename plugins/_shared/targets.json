@@ -11,7 +11,8 @@
     "vars": {
       "SKILL_NAME": "architect",
       "SKILL_DESCRIPTION": "Use ONLY after the user turned on pi-hub architect mode (/architect on). Delegate code to Pi workers.",
-      "QUESTION_TOOL": "your question tool (AskUserQuestion)"
+      "QUESTION_TOOL": "your question tool (AskUserQuestion)",
+      "MCP_SERVER": "pi-hub"
     }
   },
   "codex": {
@@ -25,7 +26,8 @@
     "vars": {
       "SKILL_NAME": "pi-hub-architect",
       "SKILL_DESCRIPTION": "pi-hub delegation (MCP tools start/wait/send of the pi-hub server). Use ONLY after the user turned on pi-hub architect mode (/architect on) or asks to delegate to pi-hub workers or to connect a project to pi-hub.",
-      "QUESTION_TOOL": "the Codex question form (request_user_input)"
+      "QUESTION_TOOL": "the Codex question form (request_user_input)",
+      "MCP_SERVER": "pi-hub"
     }
   },
   "zcode": {
@@ -40,7 +42,24 @@
     "vars": {
       "SKILL_NAME": "architect",
       "SKILL_DESCRIPTION": "Use ONLY after the user turned on pi-hub architect mode (/architect on). Delegate code to Pi workers.",
-      "QUESTION_TOOL": "your tool for asking the user (or ask in your reply and stop)"
+      "QUESTION_TOOL": "your tool for asking the user (or ask in your reply and stop)",
+      "MCP_SERVER": "pi-hub"
+    }
+  },
+  "antigravity": {
+    "dir": "antigravity",
+    "manifest": "plugin.json",
+    "files": {
+      "skills/architect/SKILL.md": "rules/pi-hub.md",
+      "commands/architect.md": "skills/architect/SKILL.md",
+      "commands/connect.md": "skills/connect/SKILL.md",
+      "commands/workers.md": "skills/workers/SKILL.md"
+    },
+    "vars": {
+      "SKILL_NAME": "pi-hub",
+      "SKILL_DESCRIPTION": "pi-hub delegation (MCP tools start/wait/send of the pi-hub_pi-hub server). Apply ONLY after the user turned on pi-hub architect mode (/architect on).",
+      "QUESTION_TOOL": "your tool for asking the user (or ask in your reply and stop)",
+      "MCP_SERVER": "pi-hub_pi-hub"
     }
   }
 }

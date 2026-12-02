@@ -3,7 +3,8 @@
 //   node scripts/build-plugins.mjs           write plugins/<client>/… from plugins/_shared
 //   node scripts/build-plugins.mjs --check   exit 1 if a built file differs (CI)
 // Source: plugins/_shared/<file> with {{VAR}} from targets.json and client blocks
-// {{#client a,b}}…{{/client}}. A block whose opening tag ends its line is a block of whole lines.
+// {{#client a,b}}…{{/client}} (blocks may nest). A block whose opening tag ends its line is a block
+// of whole lines.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,13 +14,16 @@ const shared = join(root, "plugins", "_shared");
 const targets = JSON.parse(readFileSync(join(shared, "targets.json"), "utf8"));
 const clients = new Set(Object.keys(targets));
 
-const BLOCK = /\{\{#client ([\w,-]+)\}\}(\n?)([\s\S]*?)\{\{\/client\}\}(\n?)/g;
+// innermost blocks first (the body has no opening tag), repeated until none are left
+const BLOCK = /\{\{#client ([\w,-]+)\}\}(\n?)((?:(?!\{\{#client)[\s\S])*?)\{\{\/client\}\}(\n?)/g;
 const VAR = /\{\{([A-Z_]+)\}\}/g;
 
 /** Renders one source text for `client`; unknown clients and variables are errors. */
 export function render(text, client, vars, source = "source") {
-  const out = text
-    .replace(BLOCK, (_, list, open, body, close) => {
+  let blocks = text;
+  for (let prev = ""; prev !== blocks; ) {
+    prev = blocks;
+    blocks = blocks.replace(BLOCK, (_, list, open, body, close) => {
       const names = list.split(",");
       for (const n of names) {
         if (!clients.has(n)) throw new Error(`${source}: unknown client "${n}" in a block`);
@@ -28,11 +32,12 @@ export function render(text, client, vars, source = "source") {
       // whole-line block: the newlines after both tags belong to the tags
       if (open) return keep ? body : "";
       return (keep ? body : "") + close;
-    })
-    .replace(VAR, (_, name) => {
-      if (!(name in vars)) throw new Error(`${source}: ${client} has no variable ${name}`);
-      return vars[name];
     });
+  }
+  const out = blocks.replace(VAR, (_, name) => {
+    if (!(name in vars)) throw new Error(`${source}: ${client} has no variable ${name}`);
+    return vars[name];
+  });
   if (out.includes("{{")) throw new Error(`${source}: unclosed template tag for ${client}`);
   return out;
 }

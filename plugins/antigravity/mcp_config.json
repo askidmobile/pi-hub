@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "pi-hub": {
+      "command": "{{NODE}}",
+      "args": ["{{SHIM}}", "--client", "antigravity"],
+      "timeoutSeconds": 900
+    }
+  }
+}

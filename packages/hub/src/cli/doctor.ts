@@ -13,7 +13,7 @@ import { allowlistedEnv } from "../pi-rpc/launcher.js";
 import { type PiModelInfo, PiRpcClient } from "../pi-rpc/pi-rpc-client.js";
 import { providerKeyEnv } from "../pi-rpc/provider-env.js";
 import { parseModelRef } from "../router/model-resolver.js";
-import { clientPluginChecks, ZCODE } from "./client-plugins.js";
+import { CLIENT_PLUGINS, clientPluginChecks } from "./client-plugins.js";
 import { inspectProfile, skillPath, skillState } from "./codex-profile.js";
 import { remoteChecks } from "./remote.js";
 import { FAILURES_WARN_AT, failuresInRow } from "./router.js";
@@ -129,12 +129,10 @@ export async function runDoctor(
 
   checks.push(...routerChecks(config, secrets.values, join(paths.logsDir, "router.log")));
   checks.push(...codexChecks(env));
-  checks.push(
-    ...(await clientPluginChecks(ZCODE, {
-      hubHome: paths.home,
-      ...(env.PATH ? { path: env.PATH } : {}),
-    })),
-  );
+  for (const spec of CLIENT_PLUGINS) {
+    const pathEnv = env.PATH ? { path: env.PATH } : {};
+    checks.push(...(await clientPluginChecks(spec, { hubHome: paths.home, ...pathEnv })));
+  }
 
   try {
     const { stdout } = await run("git", ["--version"], { timeout: 5_000 });

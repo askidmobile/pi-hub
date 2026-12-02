@@ -44,11 +44,13 @@ beforeEach(() => {
   bin = join(tmp.path, "bin");
   mkdirSync(bin);
   symlinkSync(SHIM, join(bin, "pi-hub-shim"));
+  // a PATH without the machine's client CLIs (agy, zcode, codex): doctor never runs the real ones
+  symlinkSync(process.execPath, join(bin, "node"));
   // CODEX_HOME in the temp dir: init must never touch the real ~/.codex
   env = {
     PI_HUB_HOME: home,
     CODEX_HOME: join(tmp.path, ".codex"),
-    PATH: `${bin}:${process.env.PATH ?? ""}`,
+    PATH: `${bin}:/usr/bin:/bin`,
   };
 });
 afterEach(() => tmp.cleanup());
@@ -106,6 +108,7 @@ describe("pi-hub init", () => {
       "--no-plugin",
       // never touch the real ZCode of the machine running the tests
       "--no-zcode",
+      "--no-antigravity",
     ];
     const out = execFileSync(process.execPath, args, { env, encoding: "utf8" });
     expect(out).toContain("✓ Pi видит модель: fake/success");
@@ -151,6 +154,7 @@ describe("pi-hub init: providers from extensions and the app's claude", () => {
         ext,
         "--no-plugin",
         "--no-zcode",
+        "--no-antigravity",
         "--no-check",
       ],
       { env, encoding: "utf8" },
@@ -200,9 +204,11 @@ describe("pi-hub doctor", () => {
     setup("fake/success");
     const checks = await runDoctor(env);
     expect(checks.filter((c) => c.level === "fail")).toEqual([]);
-    // Codex and ZCode checks depend on what is installed here (codex-profile.test.ts and
+    // Codex, ZCode and Antigravity checks depend on what is installed here (codex-profile.test.ts and
     // client-plugins.test.ts cover them)
-    const warns = checks.filter((c) => c.level === "warn" && !/Codex|ZCode/.test(c.name));
+    const warns = checks.filter(
+      (c) => c.level === "warn" && !/Codex|ZCode|Antigravity/.test(c.name),
+    );
     expect(warns.map((c) => c.name)).toEqual(["демон"]);
   });
 

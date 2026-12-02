@@ -1,0 +1,11 @@
+{
+  "pi-hub": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "{{NODE_SH}} {{SHIM_SH}} hook stop --client antigravity",
+        "timeout": 2
+      }
+    ]
+  }
+}

@@ -28,7 +28,7 @@ export const BUILD_FILE = ".pi-hub-build";
 export const MARKETPLACE = "pi-hub-local";
 
 export interface ClientPluginSpec {
-  client: "zcode";
+  client: "zcode" | "antigravity";
   /** For messages: «ZCode». */
   title: string;
   bin: string;
@@ -37,6 +37,8 @@ export interface ClientPluginSpec {
   id: string;
   /** Manifest with `version`, relative to the plugin root. */
   manifest: string;
+  /** Prints the client's version. */
+  versionArgs: string[];
 }
 
 export const ZCODE: ClientPluginSpec = {
@@ -46,7 +48,23 @@ export const ZCODE: ClientPluginSpec = {
   apps: ["/Applications/ZCode.app"],
   id: `pi-hub@${MARKETPLACE}`,
   manifest: ".zcode-plugin/plugin.json",
+  versionArgs: ["version"],
 };
+
+export const ANTIGRAVITY: ClientPluginSpec = {
+  client: "antigravity",
+  title: "Antigravity",
+  bin: "agy",
+  apps: ["/Applications/Antigravity.app", "/Applications/Antigravity IDE.app"],
+  id: "pi-hub",
+  manifest: "plugin.json",
+  versionArgs: ["--version"],
+};
+
+export const CLIENT_PLUGINS: readonly ClientPluginSpec[] = [ZCODE, ANTIGRAVITY];
+
+/** `agy -p` calls MCP tools only with this rule (ADR-0015); the server is `<plugin>_<server>`. */
+export const AGY_MCP_RULE = "mcp(pi-hub_pi-hub/*)";
 
 export interface BuildInfo {
   version: string;
@@ -64,6 +82,8 @@ export interface PluginEnv {
   shim?: string;
   /** `~/.zcode/cli`. */
   zcodeHome?: string;
+  /** `~/.gemini/antigravity-cli`. */
+  agyHome?: string;
   exec?: Exec;
   path?: string;
 }
@@ -86,6 +106,8 @@ export const marketplaceDir = (env: PluginEnv) => join(env.hubHome, "plugins");
 export const renderedDir = (spec: ClientPluginSpec, env: PluginEnv) =>
   join(marketplaceDir(env), spec.client);
 const zcodeHome = (env: PluginEnv) => env.zcodeHome ?? join(homedir(), ".zcode", "cli");
+const agySettings = (env: PluginEnv) =>
+  join(env.agyHome ?? join(homedir(), ".gemini", "antigravity-cli"), "settings.json");
 
 function filesOf(dir: string): string[] {
   const out: string[] = [];
@@ -112,10 +134,19 @@ export function buildHash(spec: ClientPluginSpec, env: PluginEnv): string {
   return h.digest("hex").slice(0, 16);
 }
 
+const shellQuote = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * `{{NODE}}`, `{{SHIM}}` — paths; `{{NODE_SH}}`, `{{SHIM_SH}}` — the same quoted for `sh -c`
+ * (Antigravity runs hook commands through the shell). Inside JSON a value goes in as a JSON
+ * string body (quotes and backslashes escaped).
+ */
 function substitute(text: string, file: string, vars: Record<string, string>): string {
-  // inside JSON a path goes in as a JSON string body (quotes and backslashes escaped)
   const enc = file.endsWith(".json") ? (v: string) => JSON.stringify(v).slice(1, -1) : String;
-  return text.replace(/\{\{(NODE|SHIM)\}\}/g, (_, k: string) => enc(vars[k] as string));
+  return text.replace(/\{\{(NODE|SHIM)(_SH)?\}\}/g, (_, k: string, sh?: string) => {
+    const v = vars[k] as string;
+    return enc(sh ? shellQuote(v) : v);
+  });
 }
 
 /** Builds the plugin into `~/.pi-hub/plugins/<client>` (and the marketplace manifest for ZCode). */
@@ -212,14 +243,85 @@ export function readBuild(dir: string): BuildInfo | null {
   }
 }
 
+interface AgyListEntry {
+  name?: unknown;
+  version?: unknown;
+  enabled?: unknown;
+  path?: unknown;
+}
+
+/** Parses `agy plugin list --json`; the installed copy lives under `~/.gemini/config/plugins`. */
+export function parseAgyList(spec: ClientPluginSpec, out: string): InstalledState {
+  let list: unknown;
+  try {
+    list = JSON.parse(out.slice(out.indexOf("[")));
+  } catch {
+    return { present: false, error: "вывод agy plugin list --json не разобран" };
+  }
+  if (!Array.isArray(list)) return { present: false, error: "agy plugin list --json: не список" };
+  const e = (list as AgyListEntry[]).find((x) => x?.name === spec.id);
+  if (!e) return { present: false };
+  return {
+    present: true,
+    ...(typeof e.version === "string" ? { version: e.version } : {}),
+    ...(typeof e.enabled === "boolean" ? { enabled: e.enabled } : {}),
+    build: typeof e.path === "string" ? readBuild(e.path) : null,
+    diagnostics: [],
+  };
+}
+
 export async function installedState(
   spec: ClientPluginSpec,
   env: PluginEnv,
   bin = spec.bin,
 ): Promise<InstalledState> {
-  const r = await (env.exec ?? defaultExec)(bin, ["plugins", "list", "--json"]);
-  if (r.code !== 0) return { present: false, error: `zcode plugins list: код ${r.code}` };
-  return parseZcodeList(spec, r.out);
+  const zcode = spec.client === "zcode";
+  const args = zcode ? ["plugins", "list", "--json"] : ["plugin", "list", "--json"];
+  const r = await (env.exec ?? defaultExec)(bin, args);
+  if (r.code !== 0) return { present: false, error: `${spec.bin} ${args[0]} list: код ${r.code}` };
+  return zcode ? parseZcodeList(spec, r.out) : parseAgyList(spec, r.out);
+}
+
+/**
+ * Changes one JSON file of the client in place: `.bak` first, atomic write, mode kept.
+ * Returns false when `mutate` found nothing to change. A missing file starts as `{}`.
+ */
+function editJson(path: string, mutate: (cfg: Record<string, unknown>) => boolean): boolean {
+  const exists = existsSync(path);
+  const cfg = exists ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>) : {};
+  if (!mutate(cfg)) return false;
+  mkdirSync(dirname(path), { recursive: true });
+  if (exists) copyFileSync(path, `${path}.bak`);
+  const tmp = `${path}.pi-hub-tmp`;
+  writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, {
+    mode: exists ? statSync(path).mode & 0o777 : 0o600,
+  });
+  renameSync(tmp, path);
+  return true;
+}
+
+/** Adds `mcp(pi-hub_pi-hub/*)` to `permissions.allow` of the agy CLI settings (PD-C11). */
+export function allowAntigravity(env: PluginEnv): string[] {
+  const path = agySettings(env);
+  const changed = editJson(path, (cfg) => {
+    const perms = (cfg.permissions ?? {}) as { allow?: unknown };
+    const allow = Array.isArray(perms.allow) ? (perms.allow as unknown[]) : [];
+    if (allow.includes(AGY_MCP_RULE)) return false;
+    cfg.permissions = { ...perms, allow: [...allow, AGY_MCP_RULE] };
+    return true;
+  });
+  return changed ? [path] : [];
+}
+
+export function antigravityAllowed(env: PluginEnv): boolean {
+  try {
+    const cfg = JSON.parse(readFileSync(agySettings(env), "utf8")) as {
+      permissions?: { allow?: unknown };
+    };
+    return Array.isArray(cfg.permissions?.allow) && cfg.permissions.allow.includes(AGY_MCP_RULE);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -231,31 +333,14 @@ export function enableZcode(spec: ClientPluginSpec, env: PluginEnv): string[] {
   const changed: string[] = [];
   for (const name of ["config.json", "setting.json"]) {
     const path = join(zcodeHome(env), name);
-    if (!existsSync(path)) {
-      if (name === "setting.json") continue; // the CLI creates it itself
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(
-        path,
-        `${JSON.stringify({ plugins: { enabledPlugins: { [spec.id]: true } } }, null, 2)}\n`,
-        {
-          mode: 0o600,
-        },
-      );
-      changed.push(path);
-      continue;
-    }
-    const text = readFileSync(path, "utf8");
-    const cfg = JSON.parse(text) as { plugins?: { enabledPlugins?: Record<string, unknown> } };
-    if (cfg.plugins?.enabledPlugins?.[spec.id] === true) continue;
-    cfg.plugins = {
-      ...cfg.plugins,
-      enabledPlugins: { ...cfg.plugins?.enabledPlugins, [spec.id]: true },
-    };
-    copyFileSync(path, `${path}.bak`);
-    const tmp = `${path}.pi-hub-tmp`;
-    writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: statSync(path).mode & 0o777 });
-    renameSync(tmp, path);
-    changed.push(path);
+    if (name === "setting.json" && !existsSync(path)) continue; // the CLI creates it itself
+    const edited = editJson(path, (cfg) => {
+      const plugins = (cfg.plugins ?? {}) as { enabledPlugins?: Record<string, unknown> };
+      if (plugins.enabledPlugins?.[spec.id] === true) return false;
+      cfg.plugins = { ...plugins, enabledPlugins: { ...plugins.enabledPlugins, [spec.id]: true } };
+      return true;
+    });
+    if (edited) changed.push(path);
   }
   return changed;
 }
@@ -276,7 +361,7 @@ export interface InstallResult {
   action: "created" | "updated" | "kept";
   dir: string;
   version: string;
-  /** Client config files the enable step changed (each has a `.bak`). */
+  /** Client config files the enable or permission step changed (each has a `.bak`). */
   enabled: string[];
 }
 
@@ -294,7 +379,6 @@ export async function installPlugin(
   const before = await installedState(spec, env, bin);
   let action: InstallResult["action"] = "kept";
   if (!before.present || before.build?.hash !== built.hash) {
-    const market = marketplaceDir(env);
     const step = async (args: string[], okIf?: RegExp) => {
       const r = await exec(bin, args);
       if (r.code !== 0 && !okIf?.test(r.out)) {
@@ -302,15 +386,23 @@ export async function installPlugin(
         throw new Error(`${bin} ${args.slice(0, 3).join(" ")}: ${line || `код ${r.code}`}`);
       }
     };
-    await step(["plugins", "validate", "--source", market]);
-    await step(["plugins", "marketplace", "add", market, "--yes"], /already/i);
-    await step(["plugins", "marketplace", "update", MARKETPLACE], /./);
-    // a new build of the same version: the client caches plugins by version, reinstall
-    if (before.present) await step(["plugins", "uninstall", spec.id, "--force"]);
-    await step(["plugins", "install", spec.id, "--scope", "user", "--yes"]);
+    if (spec.client === "zcode") {
+      const market = marketplaceDir(env);
+      await step(["plugins", "validate", "--source", market]);
+      await step(["plugins", "marketplace", "add", market, "--yes"], /already/i);
+      await step(["plugins", "marketplace", "update", MARKETPLACE], /./);
+      // a new build of the same version: the client caches plugins by version, reinstall
+      if (before.present) await step(["plugins", "uninstall", spec.id, "--force"]);
+      await step(["plugins", "install", spec.id, "--scope", "user", "--yes"]);
+    } else {
+      await step(["plugin", "validate", "--strict", built.dir]);
+      if (before.present) await step(["plugin", "uninstall", spec.id]);
+      await step(["plugin", "install", built.dir]);
+    }
     action = before.present ? "updated" : "created";
   }
-  return { action, dir: built.dir, version: built.version, enabled: enableZcode(spec, env) };
+  const enabled = spec.client === "zcode" ? enableZcode(spec, env) : allowAntigravity(env);
+  return { action, dir: built.dir, version: built.version, enabled };
 }
 
 // --- doctor -------------------------------------------------------------------------------
@@ -382,10 +474,23 @@ export async function clientPluginChecks(
       out.push(fail(name, `плагин запускает ${missing.join(", ")} — их нет: pi-hub init`));
     else if (b.hash !== buildHash(spec, env))
       out.push(warn(name, `плагин ${st.version ?? b.version} устарел: pi-hub init`));
-    else out.push(ok(name, `плагин ${st.version ?? b.version}`));
+    else {
+      // Antigravity starts the server outside the project (ADR-0015 decision 6): not an error
+      const note =
+        spec.client === "antigravity" ? " (сессия без проекта: repo в start и status)" : "";
+      out.push(ok(name, `плагин ${st.version ?? b.version}${note}`));
+    }
   }
   if (st.enabled === false) out.push(warn(name, "плагин выключен в CLI: pi-hub init"));
-  if (detected.app && !zcodeAppEnabled(spec, env)) {
+  if (spec.client === "antigravity" && !antigravityAllowed(env)) {
+    out.push(
+      warn(
+        name,
+        `нет правила ${AGY_MCP_RULE} в ${agySettings(env)}: agy -p не вызовет инструменты pi-hub; pi-hub init`,
+      ),
+    );
+  }
+  if (spec.client === "zcode" && detected.app && !zcodeAppEnabled(spec, env)) {
     out.push(
       warn(
         `${name}.app`,
@@ -394,7 +499,7 @@ export async function clientPluginChecks(
     );
   }
   if (st.diagnostics?.length) out.push(warn(name, `диагностика клиента: ${st.diagnostics[0]}`));
-  const v = await (env.exec ?? defaultExec)(detected.bin, ["version"]);
+  const v = await (env.exec ?? defaultExec)(detected.bin, spec.versionArgs);
   const line = v.code === 0 ? (v.out.trim().split("\n")[0] ?? "") : "";
   const tested = line ? testedVersionCheck(spec, line, env.testedFile) : null;
   if (tested) out.push(tested);
