@@ -30,6 +30,8 @@ pi-hub is a daemon that lets a senior agent — Claude Code, Codex or any MCP cl
 - [Repository layout](#repository-layout)
 - [Development](#development)
 - [Documents](#documents)
+- [Support the project](#support-the-project)
+- [License](#license)
 
 ## Why: subscription limits run out on execution
 
@@ -261,3 +263,32 @@ Agent instructions: [AGENTS.md](AGENTS.md). Stack: TypeScript (ESM, strict), Nod
 - [Specification](docs/spec/pi-hub-spec.md)
 - [Brief](docs/brief/PROJECT-BRIEF.md) · [decisions](docs/brief/decisions.md) · [open questions](docs/brief/open-questions.md)
 - [Architecture](docs/architecture/overview.md) · [stack](docs/architecture/stack.md) · [task lifecycle](docs/architecture/task-lifecycle.md) · [ADRs](docs/adr/)
+
+## Support the project
+
+If pi-hub saves you time or subscription money, you can support its development with a donation in USDT (TON network) or Bitcoin. Scan the QR code in your wallet or copy the address.
+
+A donation is a voluntary gift to the project, not an investment: it gives no share and no other rights.
+
+<table>
+  <tr>
+    <th>USDT · TON</th>
+    <th>Bitcoin</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/donate-ton-usdt-qr.svg" alt="QR code of the USDT wallet address on the TON network" width="180"></td>
+    <td align="center"><img src="docs/assets/donate-btc-qr.svg" alt="QR code of the Bitcoin wallet address" width="180"></td>
+  </tr>
+  <tr>
+    <td><code>UQB6bPPGX-1SKNzYlnYt1eif5TEZo_sM1WzBfaOh6tf8rxC_</code></td>
+    <td><code>bc1qf0ln30007v4em5dufhpjaftatskeuz33drt0nt</code></td>
+  </tr>
+</table>
+
+> **USDT on TON only**, from 0.005 USDT. TON coins, other tokens and transfers from other networks (TRC-20, ERC-20 and so on) sent to this address will not be credited. The Bitcoin address takes BTC on the Bitcoin network only.
+
+Stars, issues and a word to a colleague help too.
+
+## License
+
+[Apache License 2.0](LICENSE). You may use, change and distribute pi-hub, including in commercial products, as long as you keep the license and the [NOTICE](NOTICE) file with the author's copyright.

@@ -1,5 +1,6 @@
 {
   "name": "pi-hub",
   "version": "0.4.1",
-  "description": "Delegate coding tasks to cheap Pi workers through the pi-hub daemon (architect mode)."
+  "description": "Delegate coding tasks to cheap Pi workers through the pi-hub daemon (architect mode).",
+  "license": "Apache-2.0"
 }

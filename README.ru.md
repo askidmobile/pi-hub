@@ -30,6 +30,8 @@ pi-hub — демон, через который старший агент (Clau
 - [Структура](#структура)
 - [Разработка](#разработка)
 - [Документы](#документы)
+- [Поддержать проект](#поддержать-проект)
+- [Лицензия](#лицензия)
 
 ## Зачем: лимит подписки съедает исполнение
 
@@ -261,3 +263,32 @@ pnpm typecheck
 - [Спецификация](docs/spec/pi-hub-spec.md)
 - [Бриф](docs/brief/PROJECT-BRIEF.md) · [решения](docs/brief/decisions.md) · [открытые вопросы](docs/brief/open-questions.md)
 - [Архитектура](docs/architecture/overview.md) · [стек](docs/architecture/stack.md) · [жизненный цикл задачи](docs/architecture/task-lifecycle.md) · [ADR](docs/adr/)
+
+## Поддержать проект
+
+Если pi-hub экономит вам время или деньги на подписках, поддержите разработку пожертвованием в USDT (сеть TON) или Bitcoin. Отсканируйте QR-код в кошельке или скопируйте адрес.
+
+Пожертвование — добровольный подарок проекту, а не инвестиция: оно не даёт доли и других прав.
+
+<table>
+  <tr>
+    <th>USDT · TON</th>
+    <th>Bitcoin</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/donate-ton-usdt-qr.svg" alt="QR-код адреса кошелька USDT в сети TON" width="180"></td>
+    <td align="center"><img src="docs/assets/donate-btc-qr.svg" alt="QR-код адреса кошелька Bitcoin" width="180"></td>
+  </tr>
+  <tr>
+    <td><code>UQB6bPPGX-1SKNzYlnYt1eif5TEZo_sM1WzBfaOh6tf8rxC_</code></td>
+    <td><code>bc1qf0ln30007v4em5dufhpjaftatskeuz33drt0nt</code></td>
+  </tr>
+</table>
+
+> **Только USDT в сети TON**, от 0,005 USDT. Монеты TON, другие токены и переводы из других сетей (TRC-20, ERC-20 и т. п.) на этот адрес не зачислятся. На адрес Bitcoin — только BTC в сети Bitcoin.
+
+Звёзды, issue и рассказ коллеге тоже помогают.
+
+## Лицензия
+
+[Apache License 2.0](LICENSE). pi-hub можно использовать, изменять и распространять, в том числе в коммерческих продуктах, если сохранить лицензию и файл [NOTICE](NOTICE) с указанием авторства.
