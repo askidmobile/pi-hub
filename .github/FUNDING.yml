@@ -1,0 +1,4 @@
+# Sponsor button on the repository page: links to the support section of the README
+# (USDT on TON and Bitcoin, with QR codes).
+custom:
+  - https://github.com/askidmobile/pi-hub#support-the-project
