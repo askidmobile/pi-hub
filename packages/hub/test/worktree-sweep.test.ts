@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FINISHED_VISIBLE_MS } from "../src/tasks/board.js";
 import { GitLock } from "../src/workspaces/git.js";
 import { WorkspaceManager } from "../src/workspaces/workspace-manager.js";
@@ -93,5 +93,62 @@ describe("worktree sweep of finished tasks (ADR-0016 addendum)", () => {
     expect(ws.path).toBe(t.path);
     expect(git(t.path, "rev-parse", "HEAD")).toBe(tip);
     expect(git(t.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe(`pi/${t.id}`);
+  });
+
+  it("a change written after the clean check survives: git refuses and the folder stays", async () => {
+    const t = await finished();
+    git(h.repo, "merge", "-q", "--no-edit", `pi/${t.id}`);
+    // the draft appears between the clean check and the removal
+    vi.spyOn(h.wm, "isDirty").mockImplementationOnce(async (path) => {
+      writeFileSync(join(path, "draft.txt"), "not committed\n");
+      return false;
+    });
+    expect(await h.service.sweepWorktrees()).toEqual([]);
+    expect(existsSync(join(t.path, "draft.txt"))).toBe(true);
+    expect(git(h.repo, "worktree", "list")).toContain(t.id);
+  });
+
+  it("a worktree locked in git is not deleted", async () => {
+    const t = await finished();
+    git(h.repo, "merge", "-q", "--no-edit", `pi/${t.id}`);
+    git(h.repo, "worktree", "lock", t.path);
+    expect(await h.service.sweepWorktrees()).toEqual([]);
+    expect(existsSync(t.path)).toBe(true);
+  });
+
+  it("a resume racing the sweep gets a worktree that exists", async () => {
+    const t = await finished();
+    git(h.repo, "merge", "-q", "--no-edit", `pi/${t.id}`);
+    const repoRoot = h.repos.getProject(h.repos.getTask(t.id)?.project_id as string)
+      ?.repo_root as string;
+    // another git operation holds the repository lock, so the sweep has to wait for it
+    let release!: () => void;
+    const lock = (h.wm as unknown as { lock: GitLock }).lock;
+    const held = lock.run(repoRoot, () => new Promise<void>((r) => (release = r)));
+    let reached!: () => void;
+    const atRemoval = new Promise<void>((r) => (reached = r));
+    const merged = h.wm.isMergedInto.bind(h.wm);
+    vi.spyOn(h.wm, "isMergedInto").mockImplementationOnce(async (...a) => {
+      const r = await merged(...a);
+      setImmediate(reached);
+      return r;
+    });
+    const sweep = h.service.sweepWorktrees();
+    await atRemoval;
+    // what `send` does: the task leaves the terminal status, then the worker creates the worktree
+    h.repos.updateTask(t.id, { status: "running" });
+    const created = h.wm.create({
+      taskId: t.id,
+      repoRoot: realpathSync(h.repo),
+      existingPath: t.path,
+      baseBranch: "main",
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    await held;
+    const ws = await created;
+    await sweep;
+    expect(existsSync(join(ws.path, ".git"))).toBe(true);
+    h.repos.updateTask(t.id, { status: "done" });
   });
 });

@@ -127,11 +127,12 @@ export class WorkspaceManager {
       input.baseCommit ?? input.baseBranch,
     );
     if (!baseCommit) throw new BaseBranchNotFoundError(input.repoRoot, input.baseBranch);
-    if (input.existingPath && existsSync(join(input.existingPath, ".git")))
-      return { path: input.existingPath, branch, baseCommit };
-    const path = this.worktreePath(input.repoRoot, input.taskId);
-    if (existsSync(join(path, ".git"))) return { path, branch, baseCommit };
-    await this.lock.run(input.repoRoot, async () => {
+    // checked under the lock: the worktree sweep removes worktrees under the same lock
+    return this.lock.run(input.repoRoot, async () => {
+      if (input.existingPath && existsSync(join(input.existingPath, ".git")))
+        return { path: input.existingPath, branch, baseCommit };
+      const path = this.worktreePath(input.repoRoot, input.taskId);
+      if (existsSync(join(path, ".git"))) return { path, branch, baseCommit };
       await this.ensureExcluded(input.repoRoot);
       mkdirSync(dirname(path), { recursive: true });
       // a worktree removed by hand or by the sweep leaves a stale entry and keeps its branch:
@@ -144,8 +145,8 @@ export class WorkspaceManager {
           ? ["worktree", "add", "-q", path, branch]
           : ["worktree", "add", "-q", "-b", branch, path, baseCommit],
       );
+      return { path, branch, baseCommit };
     });
-    return { path, branch, baseCommit };
   }
 
   /**
@@ -245,6 +246,26 @@ export class WorkspaceManager {
     return path;
   }
 
+  /**
+   * Removes a task worktree only if git agrees it is clean: without `--force` git refuses a
+   * worktree with uncommitted changes, untracked files or a lock, and then the folder stays
+   * (the error is thrown). `allowed` is checked under the repository lock, which `create`
+   * also takes, so a task resumed meanwhile keeps its worktree.
+   * Returns false when `allowed` said no.
+   */
+  async removeCleanWorktree(
+    repoRoot: string,
+    path: string,
+    allowed: () => boolean,
+  ): Promise<boolean> {
+    return this.lock.run(repoRoot, async () => {
+      if (!allowed()) return false;
+      await git(repoRoot, ["worktree", "remove", path]);
+      return true;
+    });
+  }
+
+  /** Throwaway worktrees of the hub itself (baseline check): removed whatever they hold. */
   async removeWorktree(repoRoot: string, path: string): Promise<void> {
     await this.lock.run(repoRoot, async () => {
       await git(repoRoot, ["worktree", "remove", "--force", path]).catch(() => undefined);

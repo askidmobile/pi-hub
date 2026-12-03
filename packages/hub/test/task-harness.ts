@@ -28,6 +28,7 @@ export interface Harness {
   sessionId: string;
   repo: string;
   home: string;
+  wm: WorkspaceManager;
 }
 
 export function makeHarness(
@@ -72,12 +73,13 @@ export function makeHarness(
   migrate(db);
   const repos = new Repos(db);
   const logger = createLogger({ file: paths.hubLog, level: "debug" });
+  const wm = new WorkspaceManager(new GitLock());
   const service = new TaskService({
     repos,
     config,
     paths,
     secrets: {},
-    wm: new WorkspaceManager(new GitLock()),
+    wm,
     accounting: new Accounting(repos, opts.prices),
     logger,
     ...(opts.router ? { router: opts.router } : {}),
@@ -90,7 +92,7 @@ export function makeHarness(
     },
   });
   const sessions = new SessionRegistry(repos, config);
-  return { service, repos, sessions, sessionId: "", repo, home };
+  return { service, repos, sessions, sessionId: "", repo, home, wm };
 }
 
 export async function connect(h: Harness, mode: "on" | "off" = "on"): Promise<string> {

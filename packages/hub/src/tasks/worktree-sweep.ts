@@ -18,7 +18,8 @@ export interface SweptWorktree {
  * `pi/<task_id>` stays, so `send` re-creates the worktree from it and `result` reads the files
  * from it. A worktree with uncommitted changes is never removed: the task is marked
  * `worktree_dirty` and stays on the board (and in the «задачи без владельца» line) until the
- * changes are committed or the task is adopted and continued.
+ * changes are committed or the task is adopted and continued. The removal never forces: git
+ * refuses a worktree that got changes after the check, or a locked one, and it stays.
  */
 export async function sweepWorktrees(deps: {
   repos: Repos;
@@ -52,10 +53,13 @@ export async function sweepWorktrees(deps: {
       if (dirty) continue;
       const reason = await reasonToRemove(deps.wm, project.repo_root, task, now);
       if (!reason) continue;
-      // a `send` may have restarted the task meanwhile
-      const fresh = deps.repos.getTask(task.id);
-      if (!fresh || !TERMINAL_STATUSES.has(fresh.status)) continue;
-      await deps.wm.removeWorktree(project.repo_root, path);
+      // a `send` may have restarted the task meanwhile; git itself refuses changes made after
+      // the check above, and the folder then stays
+      const removed = await deps.wm.removeCleanWorktree(project.repo_root, path, () => {
+        const fresh = deps.repos.getTask(task.id);
+        return !!fresh && TERMINAL_STATUSES.has(fresh.status);
+      });
+      if (!removed) continue;
       deps.logger.info({ ...log, reason }, "worktree removed");
       swept.push({ task_id: task.id, reason });
     } catch (e) {
