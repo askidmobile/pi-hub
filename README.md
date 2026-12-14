@@ -6,6 +6,10 @@
   <b>English</b> · <a href="README.ru.md">Русский</a>
 </p>
 
+<p align="center">
+  <a href="https://t.me/ArchTeamAI">Telegram channel</a> · <a href="https://x.com/askid_mobile">X (Twitter)</a>
+</p>
+
 # pi-hub
 
 **Your senior AI agent plans. Cheap agents write the code.**

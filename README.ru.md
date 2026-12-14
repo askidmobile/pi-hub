@@ -6,6 +6,10 @@
   <a href="README.md">English</a> · <b>Русский</b>
 </p>
 
+<p align="center">
+  <a href="https://t.me/ArchTeamAI">Telegram-канал</a> · <a href="https://x.com/askid_mobile">X (Twitter)</a>
+</p>
+
 # pi-hub
 
 **Старший ИИ-агент планирует. Дешёвые агенты пишут код.**
